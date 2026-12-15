@@ -1349,6 +1349,18 @@ private:
                 return QDir::cleanPath(folder);
         return QDir::cleanPath(defaultLensFolders().first());
     }
+    // The chosen folder first, then Snap Camera's other cache folders that exist: Snap Camera kept its
+    // Lenses in more than one place over its versions (its install folder, and the user's AppData).
+    QStringList lensFolders() const
+    {
+        QStringList folders{lensFolder()};
+        for (const QString &folder : defaultLensFolders()) {
+            const QString clean = QDir::cleanPath(folder);
+            if (QDir(clean).exists() && !folders.contains(clean, Qt::CaseInsensitive))
+                folders.append(clean);
+        }
+        return folders;
+    }
     Q_INVOKABLE void setLensFolder(const QUrl &url)
     {
         const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
@@ -1435,12 +1447,17 @@ private:
         QStringList snapFavorites;
         const QHash<QString, QString> found = knownLensNames(folder, &snapFavorites);
         static const QRegularExpression digits(QStringLiteral("\\A[0-9]{1,20}\\z"));
+        const QStringList places = lensFolders(); // before the settings group below
         settings.beginGroup("lensNames");
         QList<QVariantMap> named, unnamed;
-        for (const QString &id : folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
-            const QString path = QDir::cleanPath(folder.filePath(id + "/lens.lns"));
-            if (!digits.match(id).hasMatch() || !QFile::exists(path))
+        QSet<QString> seen;
+        for (const QString &place : places) {
+        const QDir where(place);
+        for (const QString &id : where.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+            const QString path = QDir::cleanPath(where.filePath(id + "/lens.lns"));
+            if (!digits.match(id).hasMatch() || seen.contains(id) || !QFile::exists(path))
                 continue;
+            seen.insert(id);
             QString name = settings.value(id).toString().trimmed();
             if (name.isEmpty())
                 name = found.value(id);
@@ -1459,6 +1476,7 @@ private:
                 {"complete", true},
             };
             (name.isEmpty() ? unnamed : named).append(entry);
+        }
         }
         settings.endGroup();
         std::sort(named.begin(), named.end(), [](const QVariantMap &a, const QVariantMap &b) {
