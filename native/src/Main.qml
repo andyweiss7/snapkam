@@ -714,6 +714,7 @@ ApplicationWindow {
                         MenuItem { text: qsTr("Import Lens file…"); enabled: !backend.importing; onTriggered: lensDialog.open() }
                         MenuItem { text: qsTr("Choose photo…"); visible: backend.lensNeedsPhoto; enabled: !backend.importing; onTriggered: photoDialog.open() }
                         MenuItem { text: qsTr("Import from Snapchat link…"); enabled: !backend.importing; onTriggered: linkDialog.open() }
+                        MenuItem { text: qsTr("Import Snap Camera favorites…"); enabled: !backend.importing; onTriggered: snapFavoritesDialog.open() }
                         MenuItem {
                             text: qsTr("Remove Lens…")
                             enabled: window.currentLens !== undefined && !backend.importing
@@ -726,6 +727,16 @@ ApplicationWindow {
                             checked: window.hidePartial
                             onTriggered: window.hidePartial = checked
                         }
+                        MenuItem {
+                            text: qsTr("Start without a Lens")
+                            checkable: true
+                            checked: backend.startWithoutLens
+                            onTriggered: backend.startWithoutLens = checked
+                        }
+                        MenuSeparator {}
+                        // OSC remote control: where it listens, and the favorites list senders read.
+                        MenuItem { text: backend.oscStatus; enabled: false }
+                        MenuItem { text: qsTr("Open the OSC favorites file"); onTriggered: backend.openFavoritesFolder() }
                         // On Windows there is one camera, the installer's: nothing to choose.
                         MenuItem {
                             text: qsTr("Virtual camera device…")
@@ -1979,6 +1990,14 @@ ApplicationWindow {
         title: qsTr("Import Snapchat Lens archive")
         nameFilters: [qsTr("Snapchat Lens archives (*.zip *.asset)"), qsTr("All files (*)")]
         onAccepted: backend.importLens(selectedFile)
+    }
+
+    // The Snap Camera OSC controller's favorites.json, or any JSON list of Lens ids.
+    FileDialog {
+        id: snapFavoritesDialog
+        title: qsTr("Import Snap Camera favorites")
+        nameFilters: [qsTr("Favorites lists (*.json)"), qsTr("All files (*)")]
+        onAccepted: backend.importSnapFavorites(selectedFile)
     }
 
     Dialog {

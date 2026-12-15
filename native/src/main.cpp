@@ -19,6 +19,11 @@
 #include "platformpaths.h"
 #include "resourcefetch.h"
 #include "lensdiscover.h"
+#include "oscserver.h"
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QRandomGenerator>
+#include <optional>
 #include <QDesktopServices>
 #include <QFileSystemWatcher>
 #include "lensarchive.h"
@@ -72,6 +77,13 @@ struct LensImport {
     QString name;
     QString error;
     QString path; // of a Lens that was added to the catalog
+};
+
+// The outcome of importing a Snap Camera favorites list.
+struct BatchImport {
+    int added = 0;
+    QStringList failed;
+    QString firstError; // why the first failed one did, for the message
 };
 
 class CameraController : public QObject
@@ -128,6 +140,11 @@ class CameraController : public QObject
     Q_PROPERTY(QString outputDevice READ outputDevice WRITE setOutputDevice NOTIFY outputDevicesChanged)
     // True on Windows, where the virtual camera is the SnapKam camera the installer registered.
     Q_PROPERTY(bool windowsCamera READ windowsCamera CONSTANT)
+    // OSC remote control (OSC.md): where it listens, or why it does not; the
+    // favorites list it keeps for senders; and whether a session starts bare.
+    Q_PROPERTY(QString oscStatus MEMBER oscState NOTIFY oscChanged)
+    Q_PROPERTY(QString favoritesFile READ favoritesFile CONSTANT)
+    Q_PROPERTY(bool startWithoutLens READ startWithoutLens WRITE setStartWithoutLens NOTIFY oscChanged)
     // The face model, and Snap's resource files where the program has no own (tools/
     // fetch_snap_resources.py): whether they are here, whether the download runs, what it
     // is doing, and how far it is (0 to 1, negative when not known).
@@ -198,7 +215,10 @@ public:
             pendingPath.clear();
             pendingName.clear();
             emit importChanged();
+            // A Lens asked for over OSC while this one loaded goes on now.
+            QTimer::singleShot(0, this, &CameraController::runQueuedOsc);
         });
+        connect(&batchImported, &QFutureWatcher<BatchImport>::finished, this, &CameraController::finishSnapFavorites);
         discoverEngine = new LensDiscover(this);
         photoNeeded = renderer && renderer->needsPhoto();
         readCatalog();
@@ -692,6 +712,8 @@ public:
     Q_INVOKABLE void restoreLastLens()
     {
         const QString path = settings.value("lastLens").toString();
+        if (noLensAtStart || startWithoutLens())
+            return;
         if (!activePath.isEmpty() || !activeLens.isEmpty() || path.isEmpty())
             return;
         for (const QVariant &entry : std::as_const(catalog))
@@ -1095,7 +1117,114 @@ public:
     }
 #endif
 
+    // ---- OSC remote control (OSC.md) ----
+
+    // Listens for OSC. `host` and `port` from the command line win over the
+    // saved ones (osc/host, osc/port); port 0 turns OSC off.
+    void startOsc(const QString &givenHost, const QString &givenPort)
+    {
+        osc.onMessage = [this](const OscMessage &message) { handleOsc(message); };
+        oscHost = givenHost.isEmpty() ? settings.value("osc/host", "127.0.0.1").toString() : givenHost;
+        bool valid = false;
+        const int port = (givenPort.isEmpty() ? settings.value("osc/port", 9010).toString() : givenPort).toInt(&valid);
+        oscPort = valid && port >= 0 && port <= 65535 ? quint16(port) : 9010;
+        const QHostAddress host(oscHost);
+        if (oscPort == 0) {
+            oscState = tr("OSC is off.");
+        } else if (host.isNull()) {
+            oscState = tr("OSC is off: %1 is not an address to listen on.").arg(oscHost);
+        } else {
+            QString error;
+            if (osc.listen(host, oscPort, error))
+                oscState = tr("OSC on %1:%2").arg(oscHost).arg(oscPort);
+            else
+                oscState = tr("OSC is off: port %1 is in use (%2). Is the old Snap Camera controller still running?")
+                               .arg(oscPort).arg(error);
+        }
+        fprintf(stderr, "%s\n", qPrintable(oscState));
+        connect(this, &CameraController::marksChanged, this, &CameraController::exportFavorites, Qt::UniqueConnection);
+        connect(this, &CameraController::lensesChanged, this, &CameraController::exportFavorites, Qt::UniqueConnection);
+        exportFavorites();
+        emit oscChanged();
+    }
+
+    bool noLensAtStart = false; // --no-lens
+
+    bool startWithoutLens() const { return settings.value("startWithoutLens", false).toBool(); }
+    void setStartWithoutLens(bool value)
+    {
+        settings.setValue("startWithoutLens", value);
+        emit oscChanged();
+    }
+
+    // The favorites for OSC senders, in the Snap Camera controller's format:
+    // {"host", "port", "favorites": [{"title", "id", "osc"}]}.
+    QString favoritesFile() const { return QDir(Paths::userRuntime()).filePath("favorites.json"); }
+    Q_INVOKABLE void openFavoritesFolder()
+    {
+        exportFavorites();
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(favoritesFile()).absolutePath()));
+    }
+
+    // Adds the Lenses of a Snap Camera favorites list (the OSC controller's
+    // favorites.json, or a plain list of ids) from Jaku's archive, and stars them.
+    Q_INVOKABLE void importSnapFavorites(const QUrl &url)
+    {
+        if (importPending)
+            return;
+        QFile file(url.isLocalFile() ? url.toLocalFile() : url.toString());
+        QJsonParseError parseError{};
+        const QJsonDocument document = file.open(QIODevice::ReadOnly) && file.size() < 4 * 1024 * 1024
+                                           ? QJsonDocument::fromJson(file.readAll(), &parseError) : QJsonDocument();
+        const QJsonArray rows = document.isArray() ? document.array() : document.object().value("favorites").toArray();
+        static const QRegularExpression number(QStringLiteral("\\A[0-9]{1,30}\\z"));
+        QList<QPair<QString, QString>> missing;
+        snapWanted.clear();
+        for (const QJsonValue &row : rows) {
+            const QJsonObject lens = row.toObject();
+            const QJsonValue idValue = row.isObject() ? lens.value("id") : row;
+            const QString id = idValue.isDouble() ? QString::number(qint64(idValue.toDouble())) : idValue.toString().trimmed();
+            if (!number.match(id).hasMatch() || snapWanted.contains(id))
+                continue;
+            snapWanted.append(id);
+            if (catalogLens(id).isEmpty())
+                missing.append({id, lens.value("title").toString(lens.value("name").toString())});
+        }
+        if (snapWanted.isEmpty()) {
+            importStatus = tr("No Lens ids found in that file.");
+            emit importChanged();
+            return;
+        }
+        importPending = true;
+        importStatus = tr("Importing %1 of %2 Lenses from Snap Camera…").arg(missing.size()).arg(snapWanted.size());
+        emit importChanged();
+        batchImported.setFuture(QtConcurrent::run([this, missing] {
+            BatchImport result;
+            const QDir library(Paths::userRuntime() + "/ravenous-catalog");
+            int index = 0;
+            for (const auto &[id, title] : missing) {
+                const QString name = title.isEmpty() ? id : title;
+                const QString progress = tr("Importing %1 (%2 of %3)…").arg(name).arg(++index).arg(missing.size());
+                QMetaObject::invokeMethod(this, [this, progress] {
+                    importStatus = progress;
+                    emit importChanged();
+                }, Qt::QueuedConnection);
+                const auto added = importJakuIntoLensCatalog(QJsonObject{{"id", id}, {"name", title}}, library);
+                if (added.success) {
+                    describeCatalogLens(QDir(Paths::installRoot()), added.id);
+                    ++result.added;
+                } else {
+                    result.failed.append(name);
+                    if (result.firstError.isEmpty())
+                        result.firstError = added.message;
+                }
+            }
+            return result;
+        }));
+    }
+
 signals:
+    void oscChanged();
     void sourcesChanged();
     void statusChanged();
     void publishingChanged();
@@ -1291,6 +1420,281 @@ private:
     quint64 sourceGeneration = 0, activeGeneration = 0;
     bool rendering = false, resetPending = true;
     bool importPending = false;
+
+    // ---- OSC ----
+    OscServer osc;
+    QString oscState, oscHost = "127.0.0.1";
+    quint16 oscPort = 0;
+    QByteArray exportedFavorites;
+    QString queuedOsc; // asked for while a Lens was loading
+    bool queuedToggle = false;
+    QFutureWatcher<BatchImport> batchImported;
+    QStringList snapWanted;
+
+    QVariantMap catalogLens(const QString &id) const
+    {
+        for (const QVariant &entry : std::as_const(catalog))
+            if (entry.toMap().value("id").toString() == id)
+                return entry.toMap();
+        return {};
+    }
+    QString activeLensId() const
+    {
+        if (activePath.isEmpty())
+            return {};
+        for (const QVariant &entry : std::as_const(catalog))
+            if (QDir::cleanPath(entry.toMap().value("path").toString()) == QDir::cleanPath(activePath))
+                return entry.toMap().value("id").toString();
+        return {};
+    }
+    // A Lens by its name: exactly first, then the first whose name contains it, ignoring case.
+    QString lensIdByName(const QString &name) const
+    {
+        const QString wanted = name.trimmed();
+        if (wanted.isEmpty())
+            return {};
+        for (const QVariant &entry : std::as_const(catalog))
+            if (entry.toMap().value("name").toString().compare(wanted, Qt::CaseInsensitive) == 0)
+                return entry.toMap().value("id").toString();
+        for (const QVariant &entry : std::as_const(catalog))
+            if (entry.toMap().value("name").toString().contains(wanted, Qt::CaseInsensitive))
+                return entry.toMap().value("id").toString();
+        return {};
+    }
+    // The Lenses that next, previous and random go through: the favorites, or with none, the library.
+    QStringList oscPlaylist() const
+    {
+        QStringList ids;
+        for (const QString &id : favoriteIds())
+            if (!catalogLens(id).isEmpty())
+                ids.append(id);
+        if (ids.isEmpty())
+            for (const QVariant &entry : std::as_const(catalog))
+                ids.append(entry.toMap().value("id").toString());
+        return ids;
+    }
+
+    // An argument as text. Integral numbers lose their ".0"; note that a 32-bit
+    // float cannot hold an 11-digit Lens id exactly: send ids as strings or int64.
+    static QString oscText(const QVariant &value)
+    {
+        if (value.typeId() == QMetaType::Double) {
+            const double number = value.toDouble();
+            if (std::isfinite(number) && number == std::floor(number) && std::abs(number) < 1e15)
+                return QString::number(qint64(number));
+        }
+        return value.toString().trimmed();
+    }
+    // A button sends 1 when pressed and 0 when let go; the 0 does nothing.
+    static bool oscPressed(const QVariantList &args)
+    {
+        if (args.isEmpty())
+            return true;
+        switch (args.first().typeId()) {
+        case QMetaType::Bool:
+        case QMetaType::Int:
+        case QMetaType::LongLong:
+        case QMetaType::Double:
+            return args.first().toDouble() != 0;
+        default:
+            return true;
+        }
+    }
+    // On or off from the first argument; none (or "toggle") means switch over.
+    static std::optional<bool> oscSwitch(const QVariantList &args)
+    {
+        if (args.isEmpty() || !args.first().isValid())
+            return std::nullopt;
+        if (args.first().typeId() == QMetaType::QString) {
+            const QString text = args.first().toString().trimmed().toLower();
+            if (text == "on" || text == "true" || text == "1")
+                return true;
+            if (text == "off" || text == "false" || text == "0")
+                return false;
+            return std::nullopt;
+        }
+        return args.first().toDouble() != 0;
+    }
+    QString effectIdFor(const QString &given) const
+    {
+        const auto plain = [](QString text) { return text.remove(' ').remove('-').remove('_').toLower(); };
+        for (const EffectInfo &effect : knownEffects)
+            if (effect.id == given || plain(effect.id) == plain(given) || plain(effect.name) == plain(given))
+                return effect.id;
+        return {};
+    }
+    bool effectOn(const QString &id) const
+    {
+        return std::any_of(stack.cbegin(), stack.cend(), [&](const StackedEffect &layer) { return layer.id == id; });
+    }
+
+    void oscWear(const QString &id, bool toggle)
+    {
+        if (importPending) {
+            queuedOsc = id;
+            queuedToggle = toggle;
+            return;
+        }
+        if (id == QLatin1String("clear")) {
+            if (!activePath.isEmpty() || !activeLens.isEmpty())
+                clearLens();
+            return;
+        }
+        const QVariantMap lens = catalogLens(id);
+        if (lens.isEmpty()) {
+            setStatus(tr("OSC: there is no Lens %1 in the library.").arg(id));
+            return;
+        }
+        if (QDir::cleanPath(lens.value("path").toString()) == QDir::cleanPath(activePath)) {
+            if (toggle)
+                clearLens();
+            return;
+        }
+        loadLens(lens.value("path").toString(), lens.value("name").toString());
+    }
+    void runQueuedOsc()
+    {
+        if (!queuedOsc.isEmpty() && !importPending)
+            oscWear(std::exchange(queuedOsc, QString()), queuedToggle);
+    }
+    void oscStep(int step)
+    {
+        const QStringList ids = oscPlaylist();
+        if (ids.isEmpty())
+            return;
+        const int at = ids.indexOf(importPending && !queuedOsc.isEmpty() ? queuedOsc : activeLensId());
+        const int next = at < 0 ? (step > 0 ? 0 : int(ids.size()) - 1) : (at + step + int(ids.size())) % int(ids.size());
+        oscWear(ids.at(next), false);
+    }
+    void oscRandom()
+    {
+        QStringList ids = oscPlaylist();
+        ids.removeAll(activeLensId());
+        if (!ids.isEmpty())
+            oscWear(ids.at(QRandomGenerator::global()->bounded(int(ids.size()))), false);
+    }
+
+    void handleOsc(const OscMessage &message)
+    {
+        QStringList parts = message.address.split('/', Qt::SkipEmptyParts);
+        if (parts.size() < 2 || parts.takeFirst().compare("snapcam", Qt::CaseInsensitive) != 0)
+            return;
+        const QString verb = parts.takeFirst().toLower();
+        const QVariantList &args = message.arguments;
+        const QString firstText = args.isEmpty() ? QString() : oscText(args.first());
+        if (verb == "favorite" || verb == "lens" || verb == "toggle") {
+            const bool toggle = verb == "toggle";
+            // /snapcam/lens/name "Googly Eyes" or /snapcam/lens/name/Googly Eyes
+            if (!parts.isEmpty() && parts.first().compare("name", Qt::CaseInsensitive) == 0) {
+                const QString id = lensIdByName(parts.size() > 1 ? parts.mid(1).join('/') : firstText);
+                if (id.isEmpty())
+                    setStatus(tr("OSC: no Lens is called %1.").arg(parts.size() > 1 ? parts.mid(1).join('/') : firstText));
+                else if (parts.size() == 1 || oscPressed(args))
+                    oscWear(id, toggle);
+                return;
+            }
+            if (!parts.isEmpty()) {
+                if (oscPressed(args))
+                    oscWear(parts.join('/'), toggle);
+            } else if (!firstText.isEmpty() && oscPressed(args)) {
+                oscWear(firstText, toggle);
+            }
+        } else if (verb == "clear") {
+            if (oscPressed(args))
+                oscWear(QStringLiteral("clear"), false);
+        } else if (verb == "random") {
+            if (oscPressed(args))
+                oscRandom();
+        } else if (verb == "next" || verb == "previous" || verb == "prev") {
+            if (oscPressed(args))
+                oscStep(verb == "next" ? 1 : -1);
+        } else if (verb == "look") {
+            if (oscPressed(args))
+                nextLensLook();
+        } else if (verb == "effect" && !parts.isEmpty()) {
+            const QString id = effectIdFor(parts.first());
+            if (id.isEmpty()) {
+                setStatus(tr("OSC: there is no effect %1.").arg(parts.first()));
+                return;
+            }
+            const QString what = parts.value(1).toLower();
+            const bool on = effectOn(id);
+            if (what == "amount") {
+                if (!args.isEmpty()) {
+                    if (!on)
+                        toggleEffect(id);
+                    setEffectAmount(id, args.first().toDouble());
+                }
+            } else if (what == "where") {
+                const QStringList names{"everything", "person", "background"};
+                int where = names.indexOf(firstText.toLower());
+                if (where < 0 && !args.isEmpty() && args.first().typeId() != QMetaType::QString)
+                    where = args.first().toInt();
+                if (where >= 0 && where <= 2) {
+                    if (!on)
+                        toggleEffect(id);
+                    setEffectWhere(id, where);
+                }
+            } else if (what.isEmpty()) {
+                const std::optional<bool> wanted = oscSwitch(args);
+                if (!wanted || *wanted != on)
+                    toggleEffect(id);
+            }
+        } else if (verb == "effects" && parts.value(0).toLower() == "clear") {
+            if (oscPressed(args))
+                clearEffects();
+        } else if (verb == "virtualcam") {
+            const std::optional<bool> wanted = oscSwitch(args);
+            if (!wanted || *wanted != publishing())
+                toggleOutput();
+        }
+    }
+
+    void exportFavorites()
+    {
+        if (oscState.isEmpty())
+            return; // not started yet
+        QJsonArray rows;
+        for (const QString &id : favoriteIds()) {
+            const QVariantMap lens = catalogLens(id);
+            if (!lens.isEmpty())
+                rows.append(QJsonObject{{"title", lens.value("name").toString()}, {"id", id},
+                                        {"osc", QStringLiteral("/snapcam/favorite/") + id}});
+        }
+        const QByteArray data = QJsonDocument(QJsonObject{{"host", oscHost}, {"port", int(oscPort)}, {"favorites", rows}})
+                                    .toJson(QJsonDocument::Indented);
+        if (data == exportedFavorites)
+            return;
+        QDir().mkpath(QFileInfo(favoritesFile()).absolutePath());
+        QSaveFile file(favoritesFile());
+        if (file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit())
+            exportedFavorites = data;
+    }
+
+    void finishSnapFavorites()
+    {
+        const BatchImport result = batchImported.result();
+        importPending = false;
+        readCatalog();
+        QStringList favorites = settings.value("favorites").toStringList();
+        int found = 0;
+        for (const QString &id : std::as_const(snapWanted)) {
+            if (catalogLens(id).isEmpty())
+                continue;
+            ++found;
+            if (!favorites.contains(id))
+                favorites.append(id);
+        }
+        settings.setValue("favorites", favorites);
+        importStatus = tr("%1 of %2 Snap Camera favorites are in your favorites now (%3 downloaded).")
+                           .arg(found).arg(snapWanted.size()).arg(result.added);
+        if (!result.failed.isEmpty())
+            importStatus += QLatin1Char(' ') + tr("Could not get %1: %2").arg(result.failed.join(", "), result.firstError);
+        snapWanted.clear();
+        emit marksChanged();
+        emit importChanged();
+        runQueuedOsc();
+    }
 };
 
 // A Lens may carry its own neutral face mesh. Extract it once, keyed by content,
@@ -1611,6 +2015,10 @@ int main(int argc, char **argv)
                                     "original client were drawn about 0.15 s apart.", "seconds"});
     parser.setApplicationDescription("Use --dump-scene <scene.scn> alone to print v2 scene records as JSON.");
     parser.addOption({"test-pattern", "Start with synthetic camera input."});
+    parser.addOption({"osc-port", "Listen for OSC on this UDP port (default 9010; 0 turns OSC off).", "port"});
+    parser.addOption({"osc-host", "Listen for OSC on this address (default 127.0.0.1; 0.0.0.0 for other computers).", "address"});
+    parser.addOption({"no-lens", "Start without a Lens, whatever was on last time."});
+    parser.addOption({"minimized", "Start with the window minimized."});
     parser.addOption({"still", "Start with this picture in place of the camera (shown as the test pattern source).", "image"});
     parser.addOption({"output-device", "Start sending frames to the given V4L2 loopback device.", "path"});
     parser.addOption({"color-lut", "Apply a 256x16 Lens Studio color lookup PNG.", "png"});
@@ -2101,6 +2509,7 @@ int main(int argc, char **argv)
     engine.rootContext()->setContextProperty("discoverAction", qEnvironmentVariable("SNAPCAM_DISCOVER_ACTION"));
     if (parser.isSet("still"))
         controller.still = QImage(parser.value("still"));
+    controller.noLensAtStart = parser.isSet("no-lens");
     engine.load(QUrl("qrc:/Main.qml"));
     // SNAPCAM_SCREENSHOT=FILE.png saves a picture of the window after four
     // seconds (or SNAPCAM_SCREENSHOT_DELAY milliseconds) and quits, for checking
@@ -2124,6 +2533,10 @@ int main(int argc, char **argv)
         });
     if (engine.rootObjects().isEmpty())
         return 1;
+    controller.startOsc(parser.value("osc-host"), parser.value("osc-port"));
+    if (parser.isSet("minimized"))
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()))
+            window->showMinimized();
     if (parser.isSet("output-device"))
         controller.toggleOutput(parser.value("output-device"));
     return app.exec();

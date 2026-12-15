@@ -76,7 +76,7 @@ jobs:
         shell: pwsh
         working-directory: build/windows/tests
         run: |
-          foreach ($test in 'pipehelper-test', 'platformpaths-test', 'resourcefetch-test', 'densefacemesh-test') {
+          foreach ($test in 'pipehelper-test', 'oscserver-test', 'platformpaths-test', 'resourcefetch-test', 'densefacemesh-test') {
             & ".\$test.exe"
             if ($LASTEXITCODE) { throw "$test failed" }
           }

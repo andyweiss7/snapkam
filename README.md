@@ -82,6 +82,10 @@ sudo v4l2loopback-ctl add -n 'SnapKam' -x 1 /dev/video10
 
 Then, on either system, press **Start virtual camera** in SnapKam and choose the SnapKam camera in the other app.
 
+## Control it with OSC
+
+SnapKam takes OSC on `127.0.0.1:9010`, with the same addresses as the Snap Camera OSC controller: `/snapcam/favorite/<id>`, `/snapcam/lens <id>`, `/snapcam/clear`, `/snapcam/random`, and more for effects, next and previous, and the virtual camera. **⋮ → Import Snap Camera favorites…** brings an old favorites list over. The full list is in [OSC.md](OSC.md).
+
 ## Write an effect
 
 ```glsl
