@@ -85,13 +85,13 @@ jobs:
         shell: pwsh
         run: python -m unittest tests.test_fetch_snap_resources -v
 
-      - name: Install SnapKam silently
+      - name: Install ANDY Cam silently
         shell: pwsh
         run: |
           $setup = Start-Process dist\ANDY-Cam-Setup.exe -ArgumentList '/S' -Wait -PassThru
           if ($setup.ExitCode) { throw "the installer returned $($setup.ExitCode)" }
-          $installed = "$env:ProgramFiles\SnapKam"
-          foreach ($file in 'snapkam.exe', 'snapkam-camera64.dll', 'snapkam-camera32.dll', 'innoextract.exe',
+          $installed = "$env:ProgramFiles\ANDY Cam"
+          foreach ($file in 'ANDY Cam.exe', 'andycam-camera64.dll', 'andycam-camera32.dll', 'innoextract.exe',
                             'python\python.exe', 'tools\fetch_snap_resources.py', 'Uninstall.exe') {
             if (-not (Test-Path "$installed\$file")) { throw "missing after install: $file" }
           }
@@ -120,10 +120,10 @@ jobs:
         shell: pwsh
         working-directory: build/windows/tests
         run: |
-          $installed = "$env:ProgramFiles\SnapKam"
-          .\camera-test64.exe "$installed\snapkam-camera64.dll"
+          $installed = "$env:ProgramFiles\ANDY Cam"
+          .\camera-test64.exe "$installed\andycam-camera64.dll"
           if ($LASTEXITCODE) { throw 'camera-test64 failed' }
-          .\camera-test32.exe "$installed\snapkam-camera32.dll"
+          .\camera-test32.exe "$installed\andycam-camera32.dll"
           if ($LASTEXITCODE) { throw 'camera-test32 failed' }
           .\windowscamera-test.exe "$installed"
           if ($LASTEXITCODE) { throw 'windowscamera-test failed' }
@@ -131,16 +131,16 @@ jobs:
       - name: The installed bundled Python runs the helpers' libraries
         shell: pwsh
         run: |
-          & "$env:ProgramFiles\SnapKam\python\python.exe" -c "import numpy, onnxruntime, ai_edge_litert.interpreter; print('helpers import fine')"
+          & "$env:ProgramFiles\ANDY Cam\python\python.exe" -c "import numpy, onnxruntime, ai_edge_litert.interpreter; print('helpers import fine')"
           if ($LASTEXITCODE) { throw 'the bundled Python cannot import the helpers libraries' }
 
-      - name: SnapKam starts and draws (pictures under Artifacts)
+      - name: ANDY Cam starts and draws (pictures under Artifacts)
         id: smoke
         shell: pwsh
         continue-on-error: true
         run: |
           New-Item -ItemType Directory -Force smoke | Out-Null
-          $app = "$env:ProgramFiles\SnapKam\snapkam.exe"
+          $app = "$env:ProgramFiles\ANDY Cam\ANDY Cam.exe"
           # One built-in effect drawn through ANGLE on a still picture.
           $effect = Start-Process $app -ArgumentList '--try-effect', "$PWD\native\src\effects\neon-wire.glsl", "$PWD\docs\screenshots\icon.png", "$PWD\smoke\effect.png" -Wait -PassThru
           "effect exit code: $($effect.ExitCode)"
@@ -156,18 +156,18 @@ jobs:
           '--- SnapKam messages (last 60 lines) ---'
           Get-Content smoke\window-log.txt -Tail 60
           '--- QML modules installed ---'
-          Get-ChildItem "$env:ProgramFiles\SnapKam\qml" -Directory | ForEach-Object { $_.Name }
-          Get-ChildItem "$env:ProgramFiles\SnapKam\qml\QtQuick" -Directory -ErrorAction SilentlyContinue | ForEach-Object { "QtQuick/$($_.Name)" }
+          Get-ChildItem "$env:ProgramFiles\ANDY Cam\qml" -Directory | ForEach-Object { $_.Name }
+          Get-ChildItem "$env:ProgramFiles\ANDY Cam\qml\QtQuick" -Directory -ErrorAction SilentlyContinue | ForEach-Object { "QtQuick/$($_.Name)" }
           Get-ChildItem smoke
           if (-not (Test-Path smoke\effect.png) -or -not (Test-Path smoke\window.png)) { throw 'a picture is missing' }
 
       - name: Uninstall silently
         shell: pwsh
         run: |
-          $installed = "$env:ProgramFiles\SnapKam"
+          $installed = "$env:ProgramFiles\ANDY Cam"
           $remove = Start-Process "$installed\Uninstall.exe" -ArgumentList '/S', "_?=$installed" -Wait -PassThru
           if ($remove.ExitCode) { throw "the uninstaller returned $($remove.ExitCode)" }
-          if (Test-Path "$installed\snapkam.exe") { throw 'snapkam.exe is still there' }
+          if (Test-Path "$installed\ANDY Cam.exe") { throw 'ANDY Cam.exe is still there' }
           if (Test-Path 'Registry::HKEY_CLASSES_ROOT\CLSID\{6B2A47B0-5C1E-4F43-9C38-2D7E1A9B5E10}') { throw 'the camera is still registered' }
 
       - uses: actions/upload-artifact@v7

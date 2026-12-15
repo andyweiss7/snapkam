@@ -58,6 +58,7 @@ ApplicationWindow {
         chevron: "M6 9l6 6 6-6",
         photo: "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 7.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z M21 15l-5-5L5 21",
         check: "M20 6L9 17l-5-5",
+        plus: "M12 5v14 M5 12h14",
         remote: "M5 12.55a11 11 0 0 1 14.08 0 M1.42 9a16 16 0 0 1 21.16 0 M8.53 16.11a6 6 0 0 1 6.95 0 M12 20h.01"
     })
 
@@ -870,7 +871,22 @@ ApplicationWindow {
                     anchors.margins: 20
                     anchors.topMargin: 22
                     spacing: 14
-                    PageHead { title: qsTr("Lenses"); note: String(backend.lenses.length) }
+                    Item {
+                        width: parent.width
+                        height: 34
+                        PageHead { anchors.verticalCenter: parent.verticalCenter; title: qsTr("Lenses"); note: String(backend.lenses.length) }
+                        Btn {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            implicitHeight: 32
+                            glyph: "plus"
+                            text: qsTr("Import")
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            ToolTip.text: qsTr("Add Lens files (.lns), or drop them on the window")
+                            onClicked: importDialog.open()
+                        }
+                    }
                     // Search.
                     Rectangle {
                         width: parent.width
@@ -1590,6 +1606,12 @@ ApplicationWindow {
             onTriggered: backend.forgetBroken(lensMenu.lens.id)
         }
         MenuItem {
+            visible: lensMenu.lens !== null && lensMenu.lens.imported === true
+            height: visible ? implicitHeight : 0
+            text: qsTr("Remove this imported Lens")
+            onTriggered: backend.removeImportedLens(lensMenu.lens.id)
+        }
+        MenuItem {
             text: qsTr("Retake the thumbnail")
             enabled: lensMenu.lens !== null && lensMenu.lens.path === backend.lensPath
             onTriggered: backend.takeThumbnail()
@@ -1616,6 +1638,39 @@ ApplicationWindow {
         id: folderDialog
         title: qsTr("Snap Camera's cache\\lenses folder")
         onAccepted: backend.setLensFolder(selectedFolder)
+    }
+    FileDialog {
+        id: importDialog
+        title: qsTr("Import Lenses")
+        fileMode: FileDialog.OpenFiles
+        nameFilters: [qsTr("Snap Lenses (*.lns)"), qsTr("All files (*)")]
+        onAccepted: backend.importLenses(selectedFiles)
+    }
+    // Lens files dropped anywhere on the window are imported.
+    DropArea {
+        anchors.fill: parent
+        keys: ["text/uri-list"]
+        onEntered: drag => drag.accept(Qt.CopyAction)
+        onDropped: drop => {
+            if (drop.hasUrls) {
+                backend.importLenses(drop.urls)
+                window.page = "lenses"
+            }
+        }
+        Rectangle {
+            anchors.fill: parent
+            visible: parent.containsDrag
+            color: Qt.alpha(window.accent, 0.18)
+            border.width: 3
+            border.color: window.accent2
+            Label {
+                anchors.centerIn: parent
+                text: qsTr("Drop to import the Lenses")
+                font.pixelSize: 24
+                font.weight: Font.Bold
+                color: "white"
+            }
+        }
     }
     FileDialog {
         id: photoDialog

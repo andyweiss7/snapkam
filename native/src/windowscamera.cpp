@@ -17,7 +17,7 @@ QString dllPath()
 {
     const QString dir = testDir().isEmpty() ? QCoreApplication::applicationDirPath() : testDir();
     // A 64-bit SnapKam loads the 64-bit camera; the 32-bit DLL is for 32-bit apps.
-    return QDir(dir).filePath(sizeof(void *) == 8 ? "snapkam-camera64.dll" : "snapkam-camera32.dll");
+    return QDir(dir).filePath(sizeof(void *) == 8 ? "andycam-camera64.dll" : "andycam-camera32.dll");
 }
 
 // The class ID in windows/camera/snapkam_camera.cpp, which the installer registers.

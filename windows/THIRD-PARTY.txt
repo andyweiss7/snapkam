@@ -26,7 +26,7 @@ ANGLE (EGL and OpenGL ES over Direct3D)
     The ANGLE Project Authors. BSD 3-Clause License.
     https://chromium.googlesource.com/angle/angle/+/HEAD/LICENSE
 
-softcam (the base of the SnapKam camera, snapkam-camera64.dll and snapkam-camera32.dll)
+softcam (the base of the ANDY Cam camera, andycam-camera64.dll and andycam-camera32.dll)
     Copyright (c) 2020 tshino. MIT License.
     https://github.com/tshino/softcam
 

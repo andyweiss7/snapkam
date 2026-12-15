@@ -1,8 +1,8 @@
 ; SnapKam's Windows installer (NSIS 3, Modern UI 2).
 ;
-;   makensis -DVERSION=0.1.0 -DDIST=path\to\dist\SnapKam -DOUTFILE=ANDY-Cam-Setup.exe windows/installer/snapkam.nsi
+;   makensis -DVERSION=0.1.0 -DDIST=path\to\dist\ANDY-Cam -DOUTFILE=ANDY-Cam-Setup.exe windows/installer/snapkam.nsi
 ;
-; windows/build-msys2.sh runs it once dist\SnapKam is staged. The installer
+; windows/build-msys2.sh runs it once dist\ANDY-Cam is staged. The installer
 ; puts SnapKam in Program Files, registers the SnapKam camera (64-bit for
 ; 64-bit apps, 32-bit for 32-bit ones) and adds it to Add or remove programs.
 ; The uninstaller takes the camera out again.
@@ -11,7 +11,7 @@ Unicode true
 ManifestDPIAware true
 
 !ifndef DIST
-  !error "Give -DDIST= the staged dist\SnapKam folder."
+  !error "Give -DDIST= the staged dist\ANDY-Cam folder."
 !endif
 !ifndef VERSION
   !define VERSION 0.1.0
@@ -20,9 +20,12 @@ ManifestDPIAware true
   !define OUTFILE "ANDY-Cam-Setup.exe"
 !endif
 
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SnapKam"
-!define CAMERA64 "snapkam-camera64.dll"
-!define CAMERA32 "snapkam-camera32.dll"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ANDY Cam"
+; The program's earlier name: an install under it is taken away (camera, files, shortcuts).
+!define OLD_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SnapKam"
+!define EXE "ANDY Cam.exe"
+!define CAMERA64 "andycam-camera64.dll"
+!define CAMERA32 "andycam-camera32.dll"
 
 !include "MUI2.nsh"
 !include "x64.nsh"
@@ -32,7 +35,7 @@ ManifestDPIAware true
 
 Name "ANDY Cam"
 OutFile "${OUTFILE}"
-InstallDir "$PROGRAMFILES64\SnapKam"
+InstallDir "$PROGRAMFILES64\ANDY Cam"
 InstallDirRegKey HKLM "${UNINSTALL_KEY}" "InstallLocation"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
@@ -44,7 +47,7 @@ VIAddVersionKey "ProductName" "ANDY Cam"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "ANDY Cam installer"
-VIAddVersionKey "LegalCopyright" "SnapKam contributors, MIT License"
+VIAddVersionKey "LegalCopyright" "MIT License"
 
 !define MUI_ICON "..\..\native\packaging\snapkam.ico"
 !define MUI_UNICON "..\..\native\packaging\snapkam.ico"
@@ -90,7 +93,7 @@ FunctionEnd
 ; belong to the Administrators group. Explorer, which runs as the signed-in
 ; user, starts it instead, as the Start menu would.
 Function OpenSnapKamAsUser
-  Exec '"$WINDIR\explorer.exe" "$INSTDIR\snapkam.exe"'
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\${EXE}"'
 FunctionEnd
 
 ; Waits until the installed SnapKam is closed, since a running program's files
@@ -98,9 +101,9 @@ FunctionEnd
 ; for writing, which is how this tells.
 !macro WaitForSnapKamClosedFunction UN
 Function ${UN}WaitForSnapKamClosed
-  ${DoWhile} ${FileExists} "$INSTDIR\snapkam.exe"
+  ${DoWhile} ${FileExists} "$INSTDIR\${EXE}"
     ClearErrors
-    FileOpen $0 "$INSTDIR\snapkam.exe" a
+    FileOpen $0 "$INSTDIR\${EXE}" a
     ${IfNot} ${Errors}
       FileClose $0
       ${Break}
@@ -137,10 +140,45 @@ FunctionEnd
   ExecWait '"$WINDIR\SysWOW64\regsvr32.exe" /s ${FLAGS} "$INSTDIR\${CAMERA32}"'
 !macroend
 
+; The install from before the program was ANDY Cam (Program Files\SnapKam): its camera is
+; unregistered, its folder, shortcuts and entry in Add or remove programs removed.
+Function RemoveOldInstall
+  ReadRegStr $2 HKLM "${OLD_UNINSTALL_KEY}" "InstallLocation"
+  ${If} $2 == ""
+    StrCpy $2 "$PROGRAMFILES64\SnapKam"
+  ${EndIf}
+  ${If} ${FileExists} "$2\snapkam.exe"
+    ${DoWhile} ${FileExists} "$2\snapkam.exe"
+      ClearErrors
+      FileOpen $0 "$2\snapkam.exe" a
+      ${IfNot} ${Errors}
+        FileClose $0
+        ${Break}
+      ${EndIf}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "The old version (SnapKam) is open. Close it (icon by the clock → Quit), then click Retry." /SD IDCANCEL IDRETRY oldretry
+      Abort "The old version is open."
+    oldretry:
+    ${Loop}
+    ${DisableX64FSRedirection}
+    ExecWait '"$WINDIR\System32\regsvr32.exe" /s /u "$2\snapkam-camera64.dll"'
+    ${EnableX64FSRedirection}
+    ExecWait '"$WINDIR\SysWOW64\regsvr32.exe" /s /u "$2\snapkam-camera32.dll"'
+    ${GetFileName} "$2" $3
+    ${If} $3 == "SnapKam"
+      RMDir /r /REBOOTOK "$2"
+    ${EndIf}
+  ${EndIf}
+  DeleteRegKey HKLM "${OLD_UNINSTALL_KEY}"
+  Delete "$SMPROGRAMS\SnapKam.lnk"
+  Delete "$DESKTOP\SnapKam.lnk"
+FunctionEnd
+
 Section "ANDY Cam (required)" SectionProgram
   SectionIn RO
   SetOutPath "$INSTDIR"
   Call WaitForSnapKamClosed
+  Call RemoveOldInstall
+  SetOutPath "$INSTDIR"
   ; An earlier version's camera is taken out before its files are replaced.
   ${If} ${FileExists} "$INSTDIR\${CAMERA64}"
     !insertmacro CameraRegistration "" "/u" $0
@@ -159,14 +197,12 @@ Section "ANDY Cam (required)" SectionProgram
   ${EndIf}
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  Delete "$SMPROGRAMS\SnapKam.lnk"
-  Delete "$DESKTOP\SnapKam.lnk"
-  CreateShortcut "$SMPROGRAMS\ANDY Cam.lnk" "$INSTDIR\snapkam.exe"
+  CreateShortcut "$SMPROGRAMS\ANDY Cam.lnk" "$INSTDIR\${EXE}"
 
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayName" "ANDY Cam"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "Publisher" "ANDY Cam"
-  WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\snapkam.exe"
+  WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKLM "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
@@ -177,12 +213,12 @@ Section "ANDY Cam (required)" SectionProgram
 SectionEnd
 
 Section /o "Desktop shortcut" SectionDesktop
-  CreateShortcut "$DESKTOP\ANDY Cam.lnk" "$INSTDIR\snapkam.exe"
+  CreateShortcut "$DESKTOP\ANDY Cam.lnk" "$INSTDIR\${EXE}"
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SectionProgram} "ANDY Cam and the ANDY Cam camera."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SectionDesktop} "A ANDY Cam shortcut on the desktop."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SectionDesktop} "An ANDY Cam shortcut on the desktop."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
@@ -195,11 +231,11 @@ Section "Uninstall"
   ; The whole folder goes only if it is SnapKam's own; otherwise only what
   ; the installer put there, in case it was installed into a shared folder.
   ${GetFileName} "$INSTDIR" $1
-  ${If} $1 == "SnapKam"
-  ${AndIf} ${FileExists} "$INSTDIR\snapkam.exe"
+  ${If} $1 == "ANDY Cam"
+  ${AndIf} ${FileExists} "$INSTDIR\${EXE}"
     RMDir /r "$INSTDIR"
   ${Else}
-    Delete "$INSTDIR\snapkam.exe"
+    Delete "$INSTDIR\${EXE}"
     Delete "$INSTDIR\${CAMERA64}"
     Delete "$INSTDIR\${CAMERA32}"
     Delete "$INSTDIR\Uninstall.exe"
@@ -210,7 +246,7 @@ Section "Uninstall"
   ; settings stay.
   SetShellVarContext current
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also remove the Lens files ANDY Cam downloaded and your Lens catalog?" /SD IDNO IDNO keep
-    RMDir /r "$LOCALAPPDATA\SnapKam\runtime"
-    RMDir "$LOCALAPPDATA\SnapKam"
+    RMDir /r "$LOCALAPPDATA\ANDY Cam\runtime"
+    RMDir "$LOCALAPPDATA\ANDY Cam"
   keep:
 SectionEnd

@@ -51,8 +51,18 @@ QString userRuntime()
     if (!given.isEmpty())
         return QDir::cleanPath(QDir(given).absolutePath());
 #ifdef Q_OS_WIN
-    if (packaged())
-        return QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/SnapKam/runtime");
+    if (packaged()) {
+        const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+        // The program's earlier name: its folder (thumbnails, downloads) becomes ANDY Cam's, once.
+        static const bool moved = [&] {
+            const QDir base(data);
+            if (!base.exists("ANDY Cam") && base.exists("SnapKam"))
+                return QDir().rename(base.filePath("SnapKam"), base.filePath("ANDY Cam"));
+            return false;
+        }();
+        Q_UNUSED(moved);
+        return QDir::cleanPath(data + "/ANDY Cam/runtime");
+    }
 #endif
     return bundledRuntime();
 }

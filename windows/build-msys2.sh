@@ -5,7 +5,7 @@
 #
 # Runs in an MSYS2 UCRT64 shell on Windows, as .github/workflows/windows.yml
 # does; windows/README.md lists the MSYS2 packages it needs. It leaves:
-#   dist/SnapKam/           the program and everything it needs, as installed
+#   dist/ANDY-Cam/           the program and everything it needs, as installed
 #   build/windows/tests/    the Windows checks (CI runs them)
 #   dist/ANDY-Cam-Setup.exe  the installer (not with --stage-only)
 # SNAPKAM_VERSION sets the version the installer shows (default 0.1.0).
@@ -20,7 +20,7 @@ if [[ ${MSYSTEM:-} != UCRT64 ]]; then
 fi
 version=${SNAPKAM_VERSION:-0.1.0}
 build=$root/build/windows
-dist=$root/dist/SnapKam
+dist=$root/dist/ANDY-Cam
 rm -rf -- "$dist" "$build/tests"
 mkdir -p "$build/app" "$build/tests" "$dist"
 
@@ -67,17 +67,17 @@ g++ "${check_flags[@]}" native/tests/resourcefetch_test.cpp native/src/resourcef
 g++ "${check_flags[@]}" native/tests/densefacemesh_test.cpp -lQt6Gui -lQt6Core -o "$build/tests/densefacemesh-test.exe"
 g++ "${check_flags[@]}" native/tests/windowscamera_test.cpp native/src/windowscamera.cpp -lQt6Gui -lQt6Core -ladvapi32 \
     -o "$build/tests/windowscamera-test.exe"
-cp "$build/camera/camera-test64.exe" "$build/camera/camera-test32.exe" "$build/camera/snapkam-camera64.dll" \
-   "$build/camera/snapkam-camera32.dll" "$build/tests/"
+cp "$build/camera/camera-test64.exe" "$build/camera/camera-test32.exe" "$build/camera/andycam-camera64.dll" \
+   "$build/camera/andycam-camera32.dll" "$build/tests/"
 
-echo "== Staging dist/SnapKam"
-cp "$exe" "$dist/snapkam.exe"
-"$windeployqt" --release --qmldir "$root/native/src" --no-translations --no-opengl-sw --compiler-runtime "$dist/snapkam.exe"
+echo "== Staging dist/ANDY-Cam"
+cp "$exe" "$dist/ANDY Cam.exe"
+"$windeployqt" --release --qmldir "$root/native/src" --no-translations --no-opengl-sw --compiler-runtime "$dist/ANDY Cam.exe"
 # MSYS2's Qt looks for its QML modules and plugins under share/qt6 beside the
 # program; windeployqt puts them in qml/ and in folders beside it. qt.conf
 # tells Qt where they are.
 printf '[Paths]\nPrefix = .\nPlugins = .\nQmlImports = qml\nQml2Imports = qml\n' > "$dist/qt.conf"
-cp "$build/camera/snapkam-camera64.dll" "$build/camera/snapkam-camera32.dll" "$dist/"
+cp "$build/camera/andycam-camera64.dll" "$build/camera/andycam-camera32.dll" "$dist/"
 cp "$(command -v innoextract)" "$dist/innoextract.exe"
 
 # Every DLL the program, its plugins and innoextract need from MSYS2, which
@@ -91,7 +91,7 @@ copy_dependencies() {
         [[ -f $dist/$(basename "$dll") ]] || cp "$dll" "$dist/"
     done
 }
-mapfile -t binaries < <(find "$dist" \( -name '*.exe' -o -name '*.dll' \) ! -name 'snapkam-camera32.dll')
+mapfile -t binaries < <(find "$dist" \( -name '*.exe' -o -name '*.dll' \) ! -name 'andycam-camera32.dll')
 copy_dependencies "${binaries[@]}"
 # The tests run against the same DLLs.
 mapfile -t tests < <(find "$build/tests" -name '*-test.exe' ! -name 'camera-test*')

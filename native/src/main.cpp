@@ -56,6 +56,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QDateTime>
 #include <QDirIterator>
 #include <QApplication>
 #include <QSystemTrayIcon>
@@ -1109,7 +1110,7 @@ public:
         const QString path = requested.isEmpty() ? outputDevice() : requested;
         if (path.isEmpty()) {
             setStatus(tr("No virtual camera device found. Create one with: sudo modprobe v4l2loopback, then "
-                         "sudo v4l2loopback-ctl add -n 'SnapKam' -x 1"));
+                         "sudo v4l2loopback-ctl add -n 'ANDY Cam' -x 1"));
             emit publishingChanged(); // puts the switch back
             return;
         }
@@ -1196,7 +1197,7 @@ public:
     // The picture's size while working: changing it takes a restart (Lenses are loaded at one size).
     static int savedProcessingHeight()
     {
-        const int height = QSettings("snapkam", "snapkam").value("video/height", 720).toInt();
+        const int height = QSettings("ANDY Cam", "ANDY Cam").value("video/height", 720).toInt();
         return height == 1080 || height == 540 || height == 360 ? height : 720;
     }
     int processingHeight() const { return savedProcessingHeight(); }
@@ -1366,7 +1367,7 @@ signals:
     void outputDevicesChanged();
     void resourcesChanged();
 
-private:
+public: // public: the Q_INVOKABLE functions below are called from the window (QML)
     void setStatus(const QString &value)
     {
         status = value;
@@ -1399,12 +1400,93 @@ private:
                 return QDir::cleanPath(folder);
         return QDir::cleanPath(defaultLensFolders().first());
     }
+    // Lenses imported into ANDY Cam itself, kept like Snap Camera's: <id>/lens.lns.
+    static QString importedLensFolder() { return QDir::cleanPath(QDir(Paths::userRuntime()).filePath("lenses")); }
+    // Copies Lens archives (.lns files, or folders holding one) into ANDY Cam's own Lens folder. A
+    // file named after its Lens number keeps it; another gets a new number and its file name as name.
+    Q_INVOKABLE void importLenses(const QVariantList &items)
+    {
+        static const QRegularExpression number(QStringLiteral("\\A[0-9]{6,20}\\z"));
+        QStringList files;
+        for (const QVariant &item : items) {
+            const QUrl url = item.toUrl();
+            const QString path = url.isLocalFile() ? url.toLocalFile() : item.toString();
+            const QFileInfo info(path);
+            if (info.isDir()) {
+                QDirIterator found(path, {"*.lns"}, QDir::Files, QDirIterator::Subdirectories);
+                while (found.hasNext() && files.size() < 500)
+                    files << found.next();
+            } else if (info.isFile()) {
+                files << path;
+            }
+        }
+        QSet<QString> known;
+        for (const QVariant &entry : std::as_const(catalog))
+            known.insert(entry.toMap().value("id").toString());
+        int added = 0, skipped = 0;
+        QString lastId, lastPath;
+        qint64 next = QDateTime::currentMSecsSinceEpoch();
+        for (const QString &file : std::as_const(files)) {
+            const QFileInfo info(file);
+            QFile in(file);
+            if (!info.fileName().endsWith(".lns", Qt::CaseInsensitive) || info.size() > 16 * 1024 * 1024 ||
+                !in.open(QIODevice::ReadOnly)) {
+                ++skipped;
+                continue;
+            }
+            // lens.lns in a folder named after its number (Snap Camera's cache), or 12345.lns.
+            const QString base = info.completeBaseName();
+            const QString parent = info.dir().dirName();
+            QString id = number.match(base).hasMatch() ? base : number.match(parent).hasMatch() ? parent : QString();
+            const QString name = base.compare("lens", Qt::CaseInsensitive) == 0 ? (id.isEmpty() ? parent : QString()) : (id == base ? QString() : base);
+            if (!id.isEmpty() && known.contains(id)) {
+                ++skipped; // already in the list
+                continue;
+            }
+            if (id.isEmpty())
+                while (id.isEmpty() || known.contains(id))
+                    id = QString::number(next++);
+            const QDir target(QDir(importedLensFolder()).filePath(id));
+            target.mkpath(".");
+            QFile::remove(target.filePath("lens.lns"));
+            if (!QFile::copy(file, target.filePath("lens.lns"))) {
+                ++skipped;
+                continue;
+            }
+            known.insert(id);
+            if (!name.trimmed().isEmpty() && settings.value("lensNames/" + id).toString().isEmpty())
+                settings.setValue("lensNames/" + id, name.trimmed());
+            ++added;
+            lastId = id;
+            lastPath = QDir::cleanPath(target.filePath("lens.lns"));
+        }
+        readCatalog();
+        importStatus = added == 0 ? (skipped > 0 ? tr("Nothing imported: already in the list, or not a Lens (.lns).") : tr("No Lens found there."))
+                     : skipped == 0 ? tr("Imported %n Lens(es).", nullptr, added)
+                                    : tr("Imported %n Lens(es); %1 skipped (already there, or not a Lens).", nullptr, added).arg(skipped);
+        emit importChanged();
+        // One Lens: it is worn at once.
+        if (added == 1)
+            loadLens(lastPath, catalogLens(lastId).value("name").toString());
+    }
+    // Takes an imported Lens away again (Snap Camera's own are left alone).
+    Q_INVOKABLE void removeImportedLens(const QString &id)
+    {
+        const QDir folder(QDir(importedLensFolder()).filePath(id));
+        if (id.isEmpty() || !folder.exists("lens.lns"))
+            return;
+        if (QDir::cleanPath(folder.filePath("lens.lns")) == activePath)
+            clearLens();
+        QDir(folder).removeRecursively();
+        readCatalog();
+    }
     // The chosen folder first, then Snap Camera's other cache folders that exist: Snap Camera kept its
     // Lenses in more than one place over its versions (its install folder, and the user's AppData).
     QStringList lensFolders() const
     {
         QStringList folders{lensFolder()};
-        for (const QString &folder : defaultLensFolders()) {
+        const QStringList others = defaultLensFolders() << importedLensFolder();
+        for (const QString &folder : others) {
             const QString clean = QDir::cleanPath(folder);
             if (QDir(clean).exists() && !folders.contains(clean, Qt::CaseInsensitive))
                 folders.append(clean);
@@ -1524,6 +1606,7 @@ private:
                                   : QString()},
                 {"tags", QStringList()},
                 {"complete", true},
+                {"imported", place == importedLensFolder()},
             };
             (name.isEmpty() ? unnamed : named).append(entry);
         }
@@ -1824,7 +1907,7 @@ private:
     QString activeLens, importStatus;
     QString activePath, pendingPath, pendingName;
     QVariantList catalog;
-    mutable QSettings settings{"snapkam", "snapkam"};
+    mutable QSettings settings{"ANDY Cam", "ANDY Cam"};
     int lookIndex = 0;
     QString faceModel, coreResources, colorMask;
     double gradeAmount, retouchAmount;
@@ -2392,14 +2475,18 @@ int main(int argc, char **argv)
     // QApplication rather than QGuiApplication: the icon by the clock (QSystemTrayIcon) needs it.
     QApplication app(argc, argv);
     app.setApplicationDisplayName("ANDY Cam");
-    app.setApplicationName("snapkam");
+    app.setApplicationName("ANDY Cam");
     // The interface keeps its own few settings (QML Settings) in the same file.
-    app.setOrganizationName("snapkam");
-    app.setDesktopFileName("snapkam");
-    // Settings kept under the program's earlier name ("snapcam", "native") are taken over once.
+    app.setOrganizationName("ANDY Cam");
+    app.setDesktopFileName("andy-cam");
+    // Settings kept under the program's earlier names are taken over once: favorites, names, the
+    // camera, everything.
     {
-        QSettings current("snapkam", "snapkam"), earlier("snapcam", "native");
-        if (current.allKeys().isEmpty() && !earlier.allKeys().isEmpty()) {
+        QSettings current("ANDY Cam", "ANDY Cam");
+        for (const auto &[organization, application] : {std::pair{"snapkam", "snapkam"}, std::pair{"snapcam", "native"}}) {
+            QSettings earlier(organization, application);
+            if (!current.allKeys().isEmpty() || earlier.allKeys().isEmpty())
+                continue;
             const QStringList keys = earlier.allKeys();
             for (const QString &key : keys)
                 current.setValue(key, earlier.value(key));
@@ -2507,7 +2594,7 @@ int main(int argc, char **argv)
         };
     }
     // The live app works at the size chosen in its settings (720p unless changed), 16:9.
-    MaxineFace::setWanted(QSettings("snapkam", "snapkam").value("face/maxine", true).toBool());
+    MaxineFace::setWanted(QSettings("ANDY Cam", "ANDY Cam").value("face/maxine", true).toBool());
     const int workHeight = parser.isSet("render-frame") ? 720 : CameraController::savedProcessingHeight();
     auto initialRenderer = std::make_shared<LensRenderer>(QSize(workHeight * 16 / 9, workHeight));
     auto &renderer = *initialRenderer;

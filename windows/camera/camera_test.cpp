@@ -3,7 +3,7 @@
 // sends, it carries a sender's frames the right way up, it goes back to the
 // placeholder when the sender stops, and a second sender is refused.
 //
-//   camera-test64.exe PATH\snapkam-camera64.dll
+//   camera-test64.exe PATH\andycam-camera64.dll
 //
 // The DLL must be registered first (regsvr32). The 32-bit build checks the
 // 32-bit DLL, which 32-bit apps load.
@@ -175,7 +175,7 @@ private:
 int main(int argc, char **argv)
 {
     if (argc != 2) {
-        std::fprintf(stderr, "usage: %s snapkam-camera.dll\n", argv[0]);
+        std::fprintf(stderr, "usage: %s andycam-camera.dll\n", argv[0]);
         return 2;
     }
     HMODULE dll = LoadLibraryA(argv[1]);

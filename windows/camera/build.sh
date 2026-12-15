@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the SnapKam DirectShow camera and its test for one architecture:
 #   windows/camera/build.sh x64|x86 OUTDIR
-# gives OUTDIR/snapkam-camera64.dll and camera-test64.exe (or ...32).
+# gives OUTDIR/andycam-camera64.dll and camera-test64.exe (or ...32).
 #
 # Uses MinGW-w64: the cross compilers on Linux, or the environment's own g++
 # inside MSYS2 (UCRT64 for x64, MINGW32 for x86). CXX overrides the choice.
@@ -62,6 +62,6 @@ libraries=(-s -static -static-libgcc -static-libstdc++ -lstrmiids -lole32 -lolea
 # The .def file names the COM entry points plainly; on x86 they are __stdcall.
 fixup=()
 [[ $arch == x86 ]] && fixup=(-Wl,--enable-stdcall-fixup)
-"$cxx" -shared -o "$out/snapkam-camera$bits.dll" "${built[@]}" "$here/snapkam_camera.def" "${fixup[@]}" "${libraries[@]}"
+"$cxx" -shared -o "$out/andycam-camera$bits.dll" "${built[@]}" "$here/snapkam_camera.def" "${fixup[@]}" "${libraries[@]}"
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror "$here/camera_test.cpp" -o "$out/camera-test$bits.exe" "${libraries[@]}"
-echo "Built $out/snapkam-camera$bits.dll and $out/camera-test$bits.exe"
+echo "Built $out/andycam-camera$bits.dll and $out/camera-test$bits.exe"

@@ -84,7 +84,7 @@ int main()
     check(Paths::coreResources("") == Paths::userRuntime() + "/app/CoreResources.bundle",
           "and the downloaded resource files");
 #ifdef Q_OS_WIN
-    check(Paths::userRuntime() != installed + "/runtime" && Paths::userRuntime().endsWith("/SnapKam/runtime"),
+    check(Paths::userRuntime() != installed + "/runtime" && Paths::userRuntime().endsWith("/ANDY Cam/runtime"),
           "an installed program keeps its own files in the user's folder");
     check(Paths::helperPython("face-landmarks") == installed + "/python/python.exe", "the bundled Python");
     check(Paths::systemPython() == installed + "/python/python.exe", "the bundled Python for catalog tools too");
