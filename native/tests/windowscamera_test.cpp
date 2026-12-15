@@ -29,7 +29,7 @@ int main(int argc, char **argv)
         WindowsCamera camera;
         QString error;
         check(!camera.installed(), "without its DLL the camera is not installed");
-        check(!camera.start(size, error) && error == "The SnapKam camera is not installed. Reinstall SnapKam.",
+        check(!camera.start(size, error) && error == "The ANDY Cam camera is not installed. Reinstall ANDY Cam.",
               "a missing DLL is reported as not installed");
         check(!camera.running(), "and nothing runs");
     }
@@ -43,7 +43,7 @@ int main(int argc, char **argv)
     first.send(frame);
     first.send(frame.scaled(640, 360)); // another size is scaled, not refused
     first.send(QImage());               // and nothing is sent for no picture
-    check(!second.start(size, error) && error == "Another program is already sending to the SnapKam camera.",
+    check(!second.start(size, error) && error == "Another program is already sending to the ANDY Cam camera.",
           "second sender refused");
     first.stop();
     check(!first.running(), "a sender stops");

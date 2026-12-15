@@ -4,17 +4,18 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import QtQuick.Shapes
 import QtMultimedia
 
-// SnapKam: the picture on the left, a narrow rail of pages on the right edge of it, and the
-// page itself: the Lenses of Snap Camera's cache, the effects, and the settings.
+// ANDY Cam: a narrow bar of pages on the left, the picture in the middle with what is worn above
+// it and the virtual camera below, and the page on the right: Lenses, Effects or Settings.
 ApplicationWindow {
     id: window
     visible: true
-    width: 1280
-    height: 760
-    minimumWidth: 900
-    minimumHeight: 520
+    width: 1360
+    height: 800
+    minimumWidth: 1000
+    minimumHeight: 600
     title: backend.lensName.length > 0 ? qsTr("%1 · ANDY Cam").arg(backend.lensName) : "ANDY Cam"
     color: bg
     Material.theme: Material.Dark
@@ -26,28 +27,50 @@ ApplicationWindow {
 
     FontLoader { id: face; source: "qrc:/fonts/Bricolage.ttf" }
 
-    // ---- Colours: graphite, with a violet-to-pink signature ----
-    readonly property color bg: "#08090c"
-    readonly property color panel: "#0f1115"
-    readonly property color raised: "#161920"
-    readonly property color hover: "#1f232c"
-    readonly property color line: "#242833"
-    readonly property color ink: "#f3f4f7"
-    readonly property color quiet: "#9097a6"
-    readonly property color faint: "#596070"
+    // ---- Colours ----
+    readonly property color bg: "#07080b"
+    readonly property color panel: "#0d0f14"
+    readonly property color raised: "#141720"
+    readonly property color field: "#10131a"
+    readonly property color hover: "#1c2029"
+    readonly property color line: "#1f2430"
+    readonly property color lineStrong: "#2c3341"
+    readonly property color ink: "#f4f5f8"
+    readonly property color quiet: "#9aa1b0"
+    readonly property color faint: "#5d6473"
     readonly property color accent: "#8b5cf6"
     readonly property color accent2: "#ec4899"
     readonly property color onAir: "#ef4444"
     readonly property color good: "#34d399"
     readonly property color warn: "#fbbf24"
 
+    // ---- Icons (24 x 24 outlines, from Lucide, ISC licence) ----
+    readonly property var icons: ({
+        lenses: "M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z",
+        effects: "M15 4V2 M15 16v-2 M8 9h2 M20 9h2 M17.8 11.8L19 13 M15 9h.01 M17.8 6.2L19 5 M3 21l9-9 M12.2 6.2L11 5",
+        settings: "M21 4h-7 M10 4H3 M21 12h-9 M8 12H3 M21 20h-5 M12 20H3 M14 2v4 M8 10v4 M16 18v4",
+        star: "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z",
+        pencil: "M12 20h9 M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z",
+        close: "M18 6L6 18 M6 6l12 12",
+        search: "M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16z M21 21l-4.35-4.35",
+        camera: "M23 7l-7 5 7 5V7z M3 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
+        live: "M4.9 19.1C1 15.2 1 8.8 4.9 4.9 M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5 M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5 M19.1 4.9C23 8.8 23 15.1 19.1 19",
+        chevron: "M6 9l6 6 6-6",
+        photo: "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 7.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z M21 15l-5-5L5 21",
+        check: "M20 6L9 17l-5-5",
+        remote: "M5 12.55a11 11 0 0 1 14.08 0 M1.42 9a16 16 0 0 1 21.16 0 M8.53 16.11a6 6 0 0 1 6.95 0 M12 20h.01"
+    })
+
     // ---- State ----
     property string page: "lenses"          // lenses, effects, settings
     property string shelf: "all"            // all, favorites, broken
     property int sourceIndex: 0
+    property bool touchMoved: false
+    property bool quitting: false            // set by the icon's "Quit": the cross then closes for real
     readonly property string query: search.text.trim().toLowerCase()
     readonly property var currentLens: backend.lenses.find(lens => lens.path === backend.lensPath)
     readonly property bool currentFavorite: currentLens !== undefined && backend.favoriteIds.indexOf(currentLens.id) >= 0
+    readonly property bool oscOn: backend.oscStatus.indexOf("OSC on") === 0
     readonly property var shownLenses: {
         let list = shelf === "favorites" ? byIds(backend.favoriteIds)
                  : shelf === "broken" ? byIds(backend.brokenIds)
@@ -80,16 +103,15 @@ ApplicationWindow {
         if (shown.width > 0 && shown.height > 0)
             backend.touchLens((point.x - shown.x) / shown.width, (point.y - shown.y) / shown.height, phase)
     }
-    // A colour of its own for a Lens without a picture yet, from its id.
+    // A colour of its own for a Lens without a picture, from its number.
     function hue(id) {
         let h = 0
         for (let i = 0; i < id.length; ++i)
             h = (h * 31 + id.charCodeAt(i)) % 360
         return h / 360
     }
-    property bool touchMoved: false
-    // Set by the icon's "Quitter": the cross then closes for real.
-    property bool quitting: false
+
+    onVisibilityChanged: backend.previewVisible = window.visibility !== Window.Minimized && window.visibility !== Window.Hidden
     onClosing: close => {
         if (backend.closeToTray && !window.quitting) {
             close.accepted = false
@@ -97,104 +119,212 @@ ApplicationWindow {
         }
     }
 
-    onVisibilityChanged: backend.previewVisible = window.visibility !== Window.Minimized && window.visibility !== Window.Hidden
-
     Settings {
         category: "interface"
         property alias page: window.page
         property alias shelf: window.shelf
     }
 
-    // ---- Small parts ----
-    component Pill: AbstractButton {
-        id: pill
-        property bool selected: false
-        property color tone: window.accent
-        hoverEnabled: true
-        implicitHeight: 30
-        implicitWidth: pillText.implicitWidth + 26
-        background: Rectangle {
-            radius: height / 2
-            color: pill.hovered && !pill.selected ? window.hover : "transparent"
-            border.width: pill.selected ? 0 : 1
-            border.color: window.line
-            gradient: pill.selected ? selectedGradient : null
-            Gradient {
-                id: selectedGradient
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: Qt.alpha(window.accent, 0.38) }
-                GradientStop { position: 1; color: Qt.alpha(window.accent2, 0.30) }
+    // =====================================================================
+    // Parts
+    // =====================================================================
+
+    // An outline icon from window.icons.
+    component Icon: Item {
+        id: icon
+        property string name
+        property color color: window.ink
+        property bool filled: false
+        property real stroke: 2
+        implicitWidth: 18
+        implicitHeight: 18
+        Shape {
+            x: (icon.width - 24) / 2
+            y: (icon.height - 24) / 2
+            width: 24
+            height: 24
+            scale: icon.width / 24
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: icon.color
+                strokeWidth: icon.stroke
+                fillColor: icon.filled ? icon.color : "transparent"
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                PathSvg { path: window.icons[icon.name] || "" }
             }
         }
-        contentItem: Label {
-            id: pillText
-            text: pill.text
-            font.pixelSize: 12
-            font.weight: pill.selected ? Font.DemiBold : Font.Normal
-            color: pill.selected ? window.ink : window.quiet
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+    }
+
+    // A button: text, an icon, or both. `primary` wears the signature gradient; `ghost` has no
+    // background until hovered.
+    component Btn: AbstractButton {
+        id: btn
+        property string glyph: ""
+        property bool primary: false
+        property bool ghost: false
+        property bool active: false
+        property color glyphColor: btn.primary ? "white" : window.ink
+        property bool glyphFilled: false
+        hoverEnabled: true
+        focusPolicy: Qt.NoFocus
+        implicitHeight: 36
+        implicitWidth: text.length > 0 ? btnRow.implicitWidth + 28 : implicitHeight
+        opacity: enabled ? 1 : 0.4
+        background: Rectangle {
+            radius: 10
+            color: btn.ghost ? (btn.hovered ? window.hover : "transparent")
+                             : btn.active ? Qt.alpha(window.warn, 0.12)
+                             : btn.hovered ? window.hover : window.raised
+            border.width: btn.primary || btn.ghost ? 0 : 1
+            border.color: btn.active ? Qt.alpha(window.warn, 0.45) : btn.hovered ? window.lineStrong : window.line
+            gradient: btn.primary ? btnGradient : null
+            Gradient {
+                id: btnGradient
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: btn.hovered ? Qt.lighter(window.accent, 1.12) : window.accent }
+                GradientStop { position: 1; color: btn.hovered ? Qt.lighter(window.accent2, 1.12) : window.accent2 }
+            }
+        }
+        contentItem: Item {
+            Row {
+                id: btnRow
+                anchors.centerIn: parent
+                spacing: 8
+                Icon {
+                    visible: btn.glyph.length > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 17
+                    height: 17
+                    name: btn.glyph
+                    color: btn.glyphColor
+                    filled: btn.glyphFilled
+                }
+                Label {
+                    visible: btn.text.length > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: btn.text
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    color: btn.primary ? "white" : window.ink
+                }
+            }
+        }
+        scale: pressed ? 0.97 : 1
+        Behavior on scale { NumberAnimation { duration: 80 } }
+    }
+
+    // A row of choices, one selected, in a single track.
+    component Segmented: Rectangle {
+        id: seg
+        property var options: []     // [{ label, value }]
+        property var value
+        signal chosen(var value)
+        implicitHeight: 34
+        implicitWidth: segRow.implicitWidth + 6
+        radius: 10
+        color: window.field
+        border.width: 1
+        border.color: window.line
+        Row {
+            id: segRow
+            anchors.centerIn: parent
+            spacing: 2
+            Repeater {
+                model: seg.options
+                AbstractButton {
+                    id: segButton
+                    required property var modelData
+                    readonly property bool selected: modelData.value === seg.value
+                    hoverEnabled: true
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: 28
+                    implicitWidth: segLabel.implicitWidth + 22
+                    onClicked: seg.chosen(modelData.value)
+                    background: Rectangle {
+                        radius: 8
+                        color: segButton.selected ? window.hover : segButton.hovered ? window.raised : "transparent"
+                        border.width: segButton.selected ? 1 : 0
+                        border.color: window.lineStrong
+                    }
+                    contentItem: Label {
+                        id: segLabel
+                        text: segButton.modelData.label
+                        font.pixelSize: 12
+                        font.weight: segButton.selected ? Font.DemiBold : Font.Normal
+                        color: segButton.selected ? window.ink : window.quiet
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+            }
         }
     }
-    component Button2: AbstractButton {
-        id: btn
-        property bool primary: false
-        property color tone: window.accent
+
+    // A pill that can be on or off (the effects).
+    component Chip: AbstractButton {
+        id: chip
+        property bool selected: false
         hoverEnabled: true
+        focusPolicy: Qt.NoFocus
         implicitHeight: 34
-        implicitWidth: btnText.implicitWidth + 28
-        opacity: enabled ? 1 : 0.45
+        implicitWidth: chipText.implicitWidth + 28
+        opacity: enabled ? 1 : 0.4
         background: Rectangle {
-            radius: 9
-            color: btn.hovered ? window.hover : window.raised
-            border.width: btn.primary ? 0 : 1
-            border.color: btn.hovered ? Qt.lighter(window.line, 1.4) : window.line
-            gradient: btn.primary ? primaryGradient : null
-            opacity: btn.primary && btn.hovered ? 0.9 : 1
+            radius: height / 2
+            color: chip.hovered ? window.hover : window.raised
+            border.width: chip.selected ? 0 : 1
+            border.color: window.line
+            gradient: chip.selected ? chipGradient : null
             Gradient {
-                id: primaryGradient
+                id: chipGradient
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: window.accent }
                 GradientStop { position: 1; color: window.accent2 }
             }
         }
         contentItem: Label {
-            id: btnText
-            text: btn.text
-            font.pixelSize: 13
+            id: chipText
+            text: chip.text
+            font.pixelSize: 12
             font.weight: Font.DemiBold
-            color: "white"
+            color: chip.selected ? "white" : window.quiet
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
     }
-    component SectionHead: Label {
-        font.pixelSize: 11
-        font.weight: Font.Bold
-        font.letterSpacing: 1.4
-        font.capitalization: Font.AllUppercase
-        color: window.faint
-        topPadding: 14
-        bottomPadding: 2
-    }
-    component Card: Rectangle {
-        default property alias content: cardColumn.data
-        property alias spacing: cardColumn.spacing
-        width: parent ? parent.width : 300
-        implicitHeight: cardColumn.implicitHeight + 28
-        radius: 14
-        color: window.raised
-        border.width: 1
-        border.color: window.line
-        Column {
-            id: cardColumn
-            x: 14
-            y: 14
-            width: parent.width - 28
-            spacing: 12
+
+    // A drop-down list in the app's own style.
+    component Select: ComboBox {
+        id: select
+        implicitHeight: 40
+        focusPolicy: Qt.NoFocus
+        background: Rectangle {
+            radius: 10
+            color: select.hovered ? window.hover : window.field
+            border.width: 1
+            border.color: select.popup.visible ? window.accent : window.line
+        }
+        contentItem: Label {
+            leftPadding: 12
+            rightPadding: 32
+            text: select.displayText
+            font.pixelSize: 13
+            color: window.ink
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        indicator: Icon {
+            x: select.width - width - 12
+            y: (select.height - height) / 2
+            width: 16
+            height: 16
+            name: "chevron"
+            color: window.quiet
         }
     }
-    // A setting that is on or off: its name, a line saying what it does, and the switch.
+
+    // A switch with its name and a line saying what it does.
     component Toggle: Item {
         id: toggle
         property alias text: toggleName.text
@@ -207,16 +337,17 @@ ApplicationWindow {
             id: toggleText
             anchors.left: parent.left
             anchors.right: knob.left
-            anchors.rightMargin: 12
+            anchors.rightMargin: 16
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
-            Label { id: toggleName; width: parent.width; color: window.ink; font.pixelSize: 13; wrapMode: Text.Wrap }
+            spacing: 3
+            Label { id: toggleName; width: parent.width; color: window.ink; font.pixelSize: 13; font.weight: Font.Medium; wrapMode: Text.Wrap }
             Label {
                 id: toggleDetail
                 visible: text.length > 0
                 width: parent.width
                 color: window.quiet
                 font.pixelSize: 11
+                lineHeight: 1.15
                 wrapMode: Text.Wrap
             }
         }
@@ -224,25 +355,25 @@ ApplicationWindow {
             id: knob
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            width: 40
-            height: 22
-            radius: 11
-            color: window.line
-            gradient: toggle.checked ? toggleGradient : null
+            width: 42
+            height: 24
+            radius: 12
+            color: window.lineStrong
+            gradient: toggle.checked ? knobGradient : null
             Gradient {
-                id: toggleGradient
+                id: knobGradient
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: window.accent }
                 GradientStop { position: 1; color: window.accent2 }
             }
             Rectangle {
-                width: 16
-                height: 16
-                radius: 8
+                width: 18
+                height: 18
+                radius: 9
                 y: 3
                 x: toggle.checked ? parent.width - width - 3 : 3
                 color: "white"
-                Behavior on x { NumberAnimation { duration: 120 } }
+                Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             }
         }
         MouseArea {
@@ -251,29 +382,22 @@ ApplicationWindow {
             onClicked: toggle.toggled(!toggle.checked)
         }
     }
-    // A choice among a few values, shown as pills on one row.
+
+    // A labelled choice among a few values.
     component Choice: Column {
         id: choice
         property alias text: choiceName.text
         property alias detail: choiceDetail.text
-        property var options: []        // [{ label, value }]
+        property alias options: choiceSeg.options
         property var value
         signal chosen(var value)
         width: parent ? parent.width : 300
-        spacing: 6
-        Label { id: choiceName; color: window.ink; font.pixelSize: 13 }
-        Flow {
-            width: parent.width
-            spacing: 6
-            Repeater {
-                model: choice.options
-                Pill {
-                    required property var modelData
-                    text: modelData.label
-                    selected: modelData.value === choice.value
-                    onClicked: choice.chosen(modelData.value)
-                }
-            }
+        spacing: 8
+        Label { id: choiceName; color: window.ink; font.pixelSize: 13; font.weight: Font.Medium }
+        Segmented {
+            id: choiceSeg
+            value: choice.value
+            onChosen: v => choice.chosen(v)
         }
         Label {
             id: choiceDetail
@@ -281,29 +405,85 @@ ApplicationWindow {
             width: parent.width
             color: window.quiet
             font.pixelSize: 11
+            lineHeight: 1.15
             wrapMode: Text.Wrap
         }
     }
-    component RailButton: AbstractButton {
-        id: rail
+
+    // A group of settings under a heading.
+    component Section: Column {
+        id: section
+        property alias title: sectionTitle.text
+        property string icon: ""
+        default property alias content: sectionColumn.data
+        width: parent ? parent.width : 300
+        spacing: 10
+        Row {
+            spacing: 8
+            Icon { visible: section.icon.length > 0; width: 14; height: 14; name: section.icon; color: window.quiet; anchors.verticalCenter: parent.verticalCenter }
+            Label {
+                id: sectionTitle
+                anchors.verticalCenter: parent.verticalCenter
+                font.pixelSize: 11
+                font.weight: Font.Bold
+                font.letterSpacing: 1.3
+                font.capitalization: Font.AllUppercase
+                color: window.quiet
+            }
+        }
+        Rectangle {
+            width: parent.width
+            implicitHeight: sectionColumn.implicitHeight + 32
+            radius: 14
+            color: window.raised
+            border.width: 1
+            border.color: window.line
+            Column {
+                id: sectionColumn
+                x: 16
+                y: 16
+                width: parent.width - 32
+                spacing: 16
+            }
+        }
+    }
+
+    // A page heading on the right.
+    component PageHead: Row {
+        property alias title: headTitle.text
+        property alias note: headNote.text
+        spacing: 10
+        Label { id: headTitle; font.pixelSize: 22; font.weight: Font.Bold; color: window.ink }
+        Label {
+            id: headNote
+            anchors.baseline: headTitle.baseline
+            font.pixelSize: 12
+            color: window.quiet
+        }
+    }
+
+    // A page in the bar on the left.
+    component NavButton: AbstractButton {
+        id: nav
         property string glyph
         property bool selected: false
         hoverEnabled: true
-        implicitWidth: 72
-        implicitHeight: 64
+        focusPolicy: Qt.NoFocus
+        implicitWidth: 76
+        implicitHeight: 68
         background: Item {
             Rectangle {
                 anchors.fill: parent
-                anchors.margins: 6
-                radius: 12
-                color: rail.selected ? Qt.alpha(window.accent, 0.14) : rail.hovered ? window.hover : "transparent"
+                anchors.margins: 8
+                radius: 14
+                color: nav.selected ? Qt.alpha(window.accent, 0.16) : nav.hovered ? window.hover : "transparent"
             }
             Rectangle {
-                visible: rail.selected
+                visible: nav.selected
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 width: 3
-                height: 28
+                height: 30
                 radius: 2
                 gradient: Gradient {
                     GradientStop { position: 0; color: window.accent }
@@ -311,336 +491,377 @@ ApplicationWindow {
                 }
             }
         }
-        contentItem: Column {
-            spacing: 3
-            Label {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: rail.glyph
-                font.pixelSize: 20
-                color: rail.selected ? window.accent : window.quiet
-            }
-            Label {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: rail.text
-                font.pixelSize: 10
-                font.weight: Font.DemiBold
-                color: rail.selected ? window.ink : window.quiet
+        contentItem: Item {
+            Column {
+                anchors.centerIn: parent
+                spacing: 5
+                Icon {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 22
+                    height: 22
+                    name: nav.glyph
+                    color: nav.selected ? window.ink : window.quiet
+                }
+                Label {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: nav.text
+                    font.pixelSize: 10
+                    font.weight: Font.DemiBold
+                    color: nav.selected ? window.ink : window.faint
+                }
             }
         }
     }
 
     // =====================================================================
+    // Layout
+    // =====================================================================
     RowLayout {
         anchors.fill: parent
         spacing: 0
 
-        // ---- The picture ----
+        // ---- The bar of pages ----
         Rectangle {
-            id: stage
+            Layout.preferredWidth: 76
+            Layout.fillHeight: true
+            color: window.bg
+            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: window.line }
+            // The mark: a lens-like disc in the signature colours.
+            Rectangle {
+                id: mark
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 20
+                width: 36
+                height: 36
+                radius: 18
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: window.accent }
+                    GradientStop { position: 1; color: window.accent2 }
+                }
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 15
+                    height: 15
+                    radius: 7.5
+                    color: window.bg
+                    border.width: 2.5
+                    border.color: "white"
+                }
+            }
+            Column {
+                anchors.top: mark.bottom
+                anchors.topMargin: 22
+                width: parent.width
+                spacing: 2
+                NavButton { text: qsTr("Lenses"); glyph: "lenses"; selected: window.page === "lenses"; onClicked: window.page = "lenses" }
+                NavButton { text: qsTr("Effects"); glyph: "effects"; selected: window.page === "effects"; onClicked: window.page = "effects" }
+                NavButton { text: qsTr("Settings"); glyph: "settings"; selected: window.page === "settings"; onClicked: window.page = "settings" }
+            }
+            // At the bottom: OSC, and whether OBS is getting the picture.
+            Column {
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 20
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 16
+                Item {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 20
+                    height: 20
+                    Icon { anchors.fill: parent; name: "remote"; color: window.oscOn ? window.good : window.faint }
+                    HoverHandler { id: oscHover }
+                    ToolTip.visible: oscHover.hovered
+                    ToolTip.text: backend.oscStatus
+                }
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 10
+                    height: 10
+                    radius: 5
+                    color: backend.publishing ? window.onAir : window.faint
+                    HoverHandler { id: camHover }
+                    ToolTip.visible: camHover.hovered
+                    ToolTip.text: backend.publishing ? qsTr("Virtual camera on") : qsTr("Virtual camera off")
+                }
+            }
+        }
+
+        // ---- The picture ----
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: "#000000"
-            clip: true
 
-            VideoOutput {
-                id: preview
-                anchors.fill: parent
-                anchors.topMargin: 56
-                anchors.bottomMargin: 64
-                fillMode: VideoOutput.PreserveAspectFit
-            }
-            Label {
-                anchors.centerIn: preview
-                visible: !backend.previewEnabled
-                horizontalAlignment: Text.AlignHCenter
-                color: window.faint
-                font.pixelSize: 14
-                text: qsTr("Preview off to save CPU.\nOBS still gets the picture.")
-            }
-            DragHandler {
-                target: null
-                onActiveChanged: {
-                    if (active) {
-                        window.touchMoved = true
-                        sendTouch(centroid.pressPosition, 0)
-                    } else {
-                        sendTouch(centroid.position, 2)
-                    }
-                }
-                onCentroidChanged: if (active) sendTouch(centroid.position, 1)
-            }
-            TapHandler {
-                onPressedChanged: if (pressed) window.touchMoved = false
-                onTapped: eventPoint => {
-                    if (window.touchMoved)
-                        return
-                    const shown = preview.contentRect
-                    if (shown.width > 0 && shown.height > 0)
-                        backend.tapLens((eventPoint.position.x - shown.x) / shown.width,
-                                        (eventPoint.position.y - shown.y) / shown.height)
-                    if (backend.lensLook.length > 0)
-                        backend.nextLensLook()
-                }
-            }
-
-            // Top bar: the Lens on, and what can be done with it.
-            Rectangle {
-                id: topBar
+            // What is worn, and what can be done with it.
+            RowLayout {
+                id: header
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                height: 56
-                color: window.bg
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: window.line }
-                RowLayout {
+                anchors.leftMargin: 24
+                anchors.rightMargin: 20
+                height: 76
+                spacing: 8
+                Column {
+                    Layout.fillWidth: true
+                    spacing: 3
+                    Label {
+                        width: parent.width
+                        text: backend.importing ? qsTr("Loading…")
+                              : backend.lensName.length > 0 ? backend.lensName : qsTr("No Lens")
+                        font.pixelSize: 20
+                        font.weight: Font.Bold
+                        color: backend.lensName.length > 0 ? window.ink : window.faint
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        width: parent.width
+                        text: [window.currentLens ? "#" + window.currentLens.id : qsTr("Pick a Lens on the right"),
+                               backend.effectName.length > 0 ? qsTr("Effects: %1").arg(backend.effectName) : "",
+                               backend.lensLook].filter(t => t.length > 0).join("   ·   ")
+                        font.pixelSize: 12
+                        color: window.quiet
+                        elide: Text.ElideRight
+                    }
+                }
+                Btn {
+                    visible: window.currentLens !== undefined && !window.currentLens.named
+                    primary: true
+                    glyph: "pencil"
+                    text: qsTr("Name it")
+                    onClicked: window.askName(window.currentLens)
+                }
+                Btn {
+                    visible: window.currentLens !== undefined && window.currentLens.named
+                    glyph: "pencil"
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("Rename")
+                    onClicked: window.askName(window.currentLens)
+                }
+                Btn {
+                    visible: window.currentLens !== undefined
+                    glyph: "star"
+                    active: window.currentFavorite
+                    glyphFilled: window.currentFavorite
+                    glyphColor: window.currentFavorite ? window.warn : window.ink
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: window.currentFavorite ? qsTr("Remove from favorites") : qsTr("Add to favorites")
+                    onClicked: backend.toggleFavorite(window.currentLens.id)
+                }
+                Btn {
+                    visible: backend.lensNeedsPhoto
+                    glyph: "photo"
+                    text: qsTr("Photo")
+                    onClicked: photoDialog.open()
+                }
+                Btn {
+                    visible: backend.lensName.length > 0
+                    glyph: "close"
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("Take the Lens off")
+                    onClicked: backend.clearLens()
+                }
+            }
+
+            // The picture itself, in a frame.
+            Rectangle {
+                id: stage
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: header.bottom
+                anchors.bottom: controls.top
+                anchors.leftMargin: 20
+                anchors.rightMargin: 20
+                radius: 18
+                color: "#000000"
+                border.width: 1
+                border.color: backend.publishing ? Qt.alpha(window.onAir, 0.45) : window.line
+                clip: true
+
+                VideoOutput {
+                    id: preview
                     anchors.fill: parent
-                    anchors.leftMargin: 18
-                    anchors.rightMargin: 12
+                    anchors.margins: 1
+                    fillMode: VideoOutput.PreserveAspectFit
+                }
+                Column {
+                    anchors.centerIn: parent
+                    visible: !backend.previewEnabled
                     spacing: 10
-                    // The ANDY Cam mark: a lens-like disc in the signature colours, then the name.
+                    Icon { anchors.horizontalCenter: parent.horizontalCenter; width: 30; height: 30; name: "camera"; color: window.faint }
+                    Label {
+                        horizontalAlignment: Text.AlignHCenter
+                        color: window.quiet
+                        font.pixelSize: 13
+                        text: qsTr("Preview off to save CPU.\nOBS still gets the picture.")
+                    }
+                }
+                DragHandler {
+                    target: null
+                    onActiveChanged: {
+                        if (active) {
+                            window.touchMoved = true
+                            sendTouch(centroid.pressPosition, 0)
+                        } else {
+                            sendTouch(centroid.position, 2)
+                        }
+                    }
+                    onCentroidChanged: if (active) sendTouch(centroid.position, 1)
+                }
+                TapHandler {
+                    onPressedChanged: if (pressed) window.touchMoved = false
+                    onTapped: eventPoint => {
+                        if (window.touchMoved)
+                            return
+                        const shown = preview.contentRect
+                        if (shown.width > 0 && shown.height > 0)
+                            backend.tapLens((eventPoint.position.x - shown.x) / shown.width,
+                                            (eventPoint.position.y - shown.y) / shown.height)
+                        if (backend.lensLook.length > 0)
+                            backend.nextLensLook()
+                    }
+                }
+                // On air.
+                Rectangle {
+                    visible: backend.publishing
+                    x: preview.contentRect.x + 16
+                    y: preview.contentRect.y + 16
+                    width: liveRow.implicitWidth + 22
+                    height: 26
+                    radius: 13
+                    color: "#e6dc2626"
                     Row {
-                        spacing: 9
+                        id: liveRow
+                        anchors.centerIn: parent
+                        spacing: 7
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 28
-                            height: 28
-                            radius: 14
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: window.accent }
-                                GradientStop { position: 1; color: window.accent2 }
-                            }
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: 12
-                                height: 12
-                                radius: 6
-                                color: window.bg
-                                border.width: 2
-                                border.color: "white"
-                            }
+                            width: 7
+                            height: 7
+                            radius: 3.5
+                            color: "white"
                         }
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "ANDY"
-                            font.pixelSize: 17
-                            font.weight: Font.Black
-                            font.letterSpacing: 1.5
-                            color: window.ink
-                        }
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "CAM"
-                            font.pixelSize: 17
-                            font.weight: Font.Light
-                            font.letterSpacing: 1.5
-                            color: window.quiet
-                        }
-                    }
-                    Rectangle { width: 1; height: 22; color: window.line }
-                    Column {
-                        Layout.fillWidth: true
-                        spacing: 1
-                        Label {
-                            width: parent.width
-                            text: backend.importing ? qsTr("Loading…")
-                                  : backend.lensName.length > 0 ? backend.lensName : qsTr("No Lens")
-                            font.pixelSize: 15
-                            font.weight: Font.DemiBold
-                            color: backend.lensName.length > 0 ? window.ink : window.quiet
-                            elide: Text.ElideRight
-                        }
-                        Label {
-                            width: parent.width
-                            visible: text.length > 0
-                            text: [window.currentLens ? "#" + window.currentLens.id : "",
-                                   backend.effectName.length > 0 ? qsTr("Effects: %1").arg(backend.effectName) : "",
-                                   backend.lensLook].filter(t => t.length > 0).join("  ·  ")
-                            font.pixelSize: 11
-                            color: window.quiet
-                            elide: Text.ElideRight
-                        }
-                    }
-                    Button2 {
-                        visible: window.currentLens !== undefined
-                        text: window.currentFavorite ? "★" : "☆"
-                        implicitWidth: 38
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 400
-                        ToolTip.text: window.currentFavorite ? qsTr("Remove from favorites") : qsTr("Add to favorites")
-                        onClicked: backend.toggleFavorite(window.currentLens.id)
-                    }
-                    Button2 {
-                        visible: window.currentLens !== undefined
-                        primary: window.currentLens !== undefined && !window.currentLens.named
-                        text: window.currentLens !== undefined && !window.currentLens.named ? qsTr("✎ Name it") : "✎"
-                        implicitWidth: window.currentLens !== undefined && !window.currentLens.named ? implicitContentWidth + 28 : 38
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 400
-                        ToolTip.text: qsTr("Rename this Lens")
-                        onClicked: window.askName(window.currentLens)
-                    }
-                    Button2 {
-                        visible: backend.lensNeedsPhoto
-                        text: qsTr("Photo…")
-                        onClicked: photoDialog.open()
-                    }
-                    Button2 {
-                        visible: backend.lensName.length > 0
-                        text: qsTr("Take off")
-                        onClicked: backend.clearLens()
+                        Label { text: qsTr("LIVE · OBS"); font.pixelSize: 10; font.weight: Font.Black; font.letterSpacing: 1.4; color: "white" }
                     }
                 }
-            }
-
-            // On air: OBS is getting the picture.
-            Rectangle {
-                visible: backend.publishing
-                x: preview.contentRect.x + preview.x + 14
-                y: preview.contentRect.y + preview.y + 14
-                width: liveRow.implicitWidth + 20
-                height: 26
-                radius: 13
-                color: "#d9dc2626"
-                Row {
-                    id: liveRow
-                    anchors.centerIn: parent
-                    spacing: 7
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 8
-                        height: 8
-                        radius: 4
+                // The Lens's own caption ("OPEN YOUR MOUTH").
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 28
+                    visible: backend.lensHintVisible
+                    radius: 14
+                    color: "#cc000000"
+                    implicitWidth: hintLabel.implicitWidth + 40
+                    implicitHeight: hintLabel.implicitHeight + 20
+                    Label {
+                        id: hintLabel
+                        anchors.centerIn: parent
+                        text: backend.lensHint
                         color: "white"
-                        SequentialAnimation on opacity {
-                            running: backend.publishing
-                            loops: Animation.Infinite
-                            NumberAnimation { to: 0.3; duration: 700 }
-                            NumberAnimation { to: 1; duration: 700 }
-                        }
+                        font.pixelSize: 20
+                        font.weight: Font.Bold
                     }
-                    Label { text: qsTr("LIVE · OBS"); font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 1; color: "white" }
+                }
+                // Messages, for a few seconds.
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.top
+                    anchors.topMargin: 16
+                    width: Math.min(parent.width - 40, toastLabel.implicitWidth + 32)
+                    height: 34
+                    radius: 17
+                    color: "#e60d0f14"
+                    border.width: 1
+                    border.color: window.lineStrong
+                    opacity: toast.shown ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: 220 } }
+                    Label {
+                        id: toastLabel
+                        anchors.centerIn: parent
+                        width: Math.min(implicitWidth, parent.width - 32)
+                        text: toast.text
+                        color: window.ink
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
                 }
             }
 
-            // The Lens's own caption ("OPEN YOUR MOUTH").
-            Rectangle {
-                anchors.horizontalCenter: preview.horizontalCenter
-                anchors.bottom: preview.bottom
-                anchors.bottomMargin: 30
-                visible: backend.lensHintVisible
-                radius: 12
-                color: "#cc0b0c10"
-                implicitWidth: hintLabel.implicitWidth + 36
-                implicitHeight: hintLabel.implicitHeight + 18
-                Label {
-                    id: hintLabel
-                    anchors.centerIn: parent
-                    text: backend.lensHint
-                    color: "white"
-                    font.pixelSize: 20
-                    font.weight: Font.Bold
-                }
-            }
-
-            // Bottom bar: the virtual camera, the camera source and the state of things.
-            Rectangle {
+            // The virtual camera and the camera.
+            RowLayout {
+                id: controls
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                height: 64
-                color: window.bg
-                Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: window.line }
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 14
-                    spacing: 12
-                    AbstractButton {
-                        id: onAirButton
-                        hoverEnabled: true
-                        implicitHeight: 40
-                        implicitWidth: onAirRow.implicitWidth + 32
-                        onClicked: backend.toggleOutput()
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 500
-                        ToolTip.text: backend.publishing ? qsTr("OBS is getting the “ANDY Cam” camera's picture. Click to stop.")
-                                                         : qsTr("Send the picture to the “ANDY Cam” virtual camera (for OBS)")
-                        background: Rectangle {
-                            radius: 10
-                            color: backend.publishing ? (onAirButton.hovered ? "#b91c1c" : "#991b1b")
-                                                      : (onAirButton.hovered ? window.hover : window.raised)
-                            border.width: 1
-                            border.color: backend.publishing ? window.onAir : window.line
-                        }
-                        contentItem: Item {
-                            Row {
-                                id: onAirRow
-                                anchors.centerIn: parent
-                                spacing: 10
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 10
-                                    height: 10
-                                    radius: 5
-                                    color: backend.publishing ? "white" : window.faint
-                                    SequentialAnimation on opacity {
-                                        running: backend.publishing
-                                        loops: Animation.Infinite
-                                        NumberAnimation { to: 0.35; duration: 700 }
-                                        NumberAnimation { to: 1; duration: 700 }
-                                    }
+                anchors.leftMargin: 20
+                anchors.rightMargin: 20
+                height: 84
+                spacing: 12
+                AbstractButton {
+                    id: onAirButton
+                    hoverEnabled: true
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: 50
+                    implicitWidth: onAirRow.implicitWidth + 40
+                    onClicked: backend.toggleOutput()
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: backend.publishing ? qsTr("OBS is getting the “ANDY Cam” camera. Click to stop.")
+                                                     : qsTr("Send the picture to the “ANDY Cam” camera (for OBS)")
+                    background: Rectangle {
+                        radius: 14
+                        color: backend.publishing ? (onAirButton.hovered ? "#b91c1c" : "#dc2626")
+                                                  : (onAirButton.hovered ? window.hover : window.raised)
+                        border.width: backend.publishing ? 0 : 1
+                        border.color: window.lineStrong
+                    }
+                    contentItem: Item {
+                        Row {
+                            id: onAirRow
+                            anchors.centerIn: parent
+                            spacing: 12
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 22
+                                height: 22
+                                name: "live"
+                                color: backend.publishing ? "white" : window.quiet
+                            }
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 1
+                                Label {
+                                    text: qsTr("Virtual camera")
+                                    font.pixelSize: 10
+                                    font.weight: Font.DemiBold
+                                    font.letterSpacing: 0.8
+                                    font.capitalization: Font.AllUppercase
+                                    color: backend.publishing ? "#fecaca" : window.faint
                                 }
                                 Label {
-                                    text: backend.publishing ? qsTr("VIRTUAL CAMERA ON") : qsTr("Start the virtual camera")
-                                    font.pixelSize: 12
+                                    text: backend.publishing ? qsTr("On air") : qsTr("Off · click to start")
+                                    font.pixelSize: 14
                                     font.weight: Font.Bold
-                                    font.letterSpacing: backend.publishing ? 1 : 0
                                     color: "white"
                                 }
                             }
                         }
                     }
-                    ComboBox {
-                        id: sourceBox
-                        Layout.preferredWidth: 230
-                        model: backend.sources
-                        currentIndex: window.sourceIndex
-                        onActivated: index => { window.sourceIndex = index; backend.selectSource(index) }
-                        Accessible.name: qsTr("Camera")
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        horizontalAlignment: Text.AlignRight
-                        text: toast.text
-                        opacity: toast.shown ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 250 } }
-                        color: window.quiet
-                        font.pixelSize: 12
-                        elide: Text.ElideRight
-                    }
-                    Rectangle {
-                        implicitWidth: oscText.implicitWidth + 20
-                        implicitHeight: 24
-                        radius: 12
-                        color: "transparent"
-                        border.width: 1
-                        border.color: backend.oscStatus.indexOf("OSC on") === 0 ? Qt.alpha(window.good, 0.6) : window.line
-                        Label {
-                            id: oscText
-                            anchors.centerIn: parent
-                            text: backend.oscStatus.indexOf("OSC on") === 0 ? "OSC " + backend.oscStatus.split(":").pop() : qsTr("OSC off")
-                            font.pixelSize: 11
-                            color: backend.oscStatus.indexOf("OSC on") === 0 ? window.good : window.quiet
-                        }
-                        ToolTip.visible: oscHover.hovered
-                        ToolTip.text: backend.oscStatus
-                        HoverHandler { id: oscHover }
-                    }
+                }
+                Item { Layout.fillWidth: true }
+                Icon { Layout.preferredWidth: 18; Layout.preferredHeight: 18; name: "camera"; color: window.quiet }
+                Select {
+                    Layout.preferredWidth: 280
+                    model: backend.sources
+                    currentIndex: window.sourceIndex
+                    onActivated: index => { window.sourceIndex = index; backend.selectSource(index) }
+                    Accessible.name: qsTr("Camera")
                 }
             }
-            // Messages show for a few seconds in the bottom bar.
             QtObject {
                 id: toast
                 property string text: ""
@@ -653,7 +874,7 @@ ApplicationWindow {
                     toastTimer.restart()
                 }
             }
-            Timer { id: toastTimer; interval: 6000; onTriggered: toast.shown = false }
+            Timer { id: toastTimer; interval: 5000; onTriggered: toast.shown = false }
             Connections {
                 target: backend
                 function onStatusChanged() { toast.say(backend.status) }
@@ -662,31 +883,15 @@ ApplicationWindow {
             }
         }
 
-        // ---- The rail ----
-        Rectangle {
-            Layout.preferredWidth: 72
-            Layout.fillHeight: true
-            color: window.bg
-            Rectangle { anchors.left: parent.left; width: 1; height: parent.height; color: window.line }
-            Column {
-                anchors.top: parent.top
-                anchors.topMargin: 8
-                width: parent.width
-                RailButton { text: qsTr("Lenses"); glyph: "◉"; selected: window.page === "lenses"; onClicked: window.page = "lenses" }
-                RailButton { text: qsTr("Effects"); glyph: "✦"; selected: window.page === "effects"; onClicked: window.page = "effects" }
-                RailButton { text: qsTr("Settings"); glyph: "⚙"; selected: window.page === "settings"; onClicked: window.page = "settings" }
-            }
-        }
-
         // ---- The page ----
         Rectangle {
-            Layout.preferredWidth: Math.round(Math.min(460, Math.max(340, window.width * 0.32)))
+            Layout.preferredWidth: Math.round(Math.min(480, Math.max(360, window.width * 0.32)))
             Layout.fillHeight: true
             color: window.panel
+            Rectangle { anchors.left: parent.left; width: 1; height: parent.height; color: window.line }
 
             // ============ LENSES ============
             Item {
-                id: lensesPage
                 anchors.fill: parent
                 visible: window.page === "lenses"
 
@@ -695,42 +900,57 @@ ApplicationWindow {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.margins: 16
-                    spacing: 12
-                    Row {
+                    anchors.margins: 20
+                    anchors.topMargin: 22
+                    spacing: 14
+                    PageHead { title: qsTr("Lenses"); note: String(backend.lenses.length) }
+                    // Search.
+                    Rectangle {
                         width: parent.width
-                        Label {
-                            text: qsTr("Lenses")
-                            font.pixelSize: 22
-                            font.weight: Font.Bold
+                        height: 40
+                        radius: 12
+                        color: window.field
+                        border.width: 1
+                        border.color: search.activeFocus ? window.accent : window.line
+                        Icon { x: 13; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; name: "search"; color: window.faint }
+                        TextField {
+                            id: search
+                            anchors.left: parent.left
+                            anchors.right: clearSearch.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 36
+                            placeholderText: qsTr("Search a name or number")
+                            placeholderTextColor: window.faint
                             color: window.ink
+                            selectByMouse: true
+                            background: null
+                            font.pixelSize: 13
+                            topPadding: 0
+                            bottomPadding: 0
+                            Keys.onEscapePressed: text = ""
                         }
-                        Item { width: 10; height: 1 }
-                        Label {
-                            anchors.baseline: parent.children[0].baseline
-                            text: qsTr("%1 in the Snap Camera cache").arg(backend.lenses.length)
-                            font.pixelSize: 12
-                            color: window.quiet
+                        Btn {
+                            id: clearSearch
+                            visible: search.text.length > 0
+                            anchors.right: parent.right
+                            anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            implicitHeight: 32
+                            ghost: true
+                            glyph: "close"
+                            onClicked: search.text = ""
                         }
                     }
-                    TextField {
-                        id: search
-                        width: parent.width
-                        placeholderText: qsTr("Search a name or number…")
-                        selectByMouse: true
-                        Accessible.name: placeholderText
-                        Keys.onEscapePressed: text = ""
-                    }
-                    Row {
-                        spacing: 6
-                        Pill { text: qsTr("All · %1").arg(backend.lenses.length); selected: window.shelf === "all"; onClicked: window.shelf = "all" }
-                        Pill { text: qsTr("★ Favorites · %1").arg(window.byIds(backend.favoriteIds).length); selected: window.shelf === "favorites"; onClicked: window.shelf = "favorites" }
-                        Pill {
-                            visible: backend.brokenIds.length > 0
-                            text: qsTr("⚠ Crash · %1").arg(backend.brokenIds.length)
-                            selected: window.shelf === "broken"
-                            onClicked: window.shelf = "broken"
+                    Segmented {
+                        options: {
+                            const list = [{ label: qsTr("All"), value: "all" },
+                                          { label: qsTr("★ Favorites · %1").arg(window.byIds(backend.favoriteIds).length), value: "favorites" }]
+                            if (backend.brokenIds.length > 0)
+                                list.push({ label: qsTr("⚠ Crash · %1").arg(backend.brokenIds.length), value: "broken" })
+                            return list
                         }
+                        value: window.shelf
+                        onChosen: v => window.shelf = v
                     }
                 }
 
@@ -740,15 +960,16 @@ ApplicationWindow {
                     anchors.right: parent.right
                     anchors.top: lensesHead.bottom
                     anchors.bottom: parent.bottom
-                    anchors.topMargin: 12
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 4
+                    anchors.topMargin: 14
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 8
                     clip: true
-                    readonly property int across: Math.max(2, Math.floor(width / 128))
+                    readonly property int across: Math.max(2, Math.floor(width / 136))
                     cellWidth: Math.floor((width - 8) / across)
-                    cellHeight: Math.round(cellWidth * 1.18)
+                    cellHeight: Math.round(cellWidth * 1.16)
                     model: window.shownLenses
-                    cacheBuffer: 400
+                    cacheBuffer: 600
+                    boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar {}
                     delegate: Item {
                         id: tile
@@ -757,6 +978,7 @@ ApplicationWindow {
                         readonly property bool favorite: backend.favoriteIds.indexOf(modelData.id) >= 0
                         readonly property bool pictured: modelData.thumbnail.length > 0
                         readonly property bool broken: backend.brokenIds.indexOf(modelData.id) >= 0
+                        readonly property real tint: window.hue(modelData.id)
                         width: grid.cellWidth
                         height: grid.cellHeight
                         Rectangle {
@@ -765,27 +987,26 @@ ApplicationWindow {
                             y: 4
                             width: parent.width - 8
                             height: parent.height - 8
-                            radius: 14
+                            radius: 16
                             clip: true
                             color: window.raised
-                            // Without a picture yet, two tones of the Lens's own colour and its initials.
                             gradient: tile.pictured ? null : tileGradient
                             Gradient {
                                 id: tileGradient
-                                GradientStop { position: 0; color: Qt.hsla(window.hue(tile.modelData.id), 0.55, 0.30, 1) }
-                                GradientStop { position: 1; color: Qt.hsla((window.hue(tile.modelData.id) + 0.12) % 1, 0.50, 0.14, 1) }
+                                GradientStop { position: 0; color: Qt.hsla(tile.tint, 0.55, 0.30, 1) }
+                                GradientStop { position: 1; color: Qt.hsla((tile.tint + 0.12) % 1, 0.50, 0.11, 1) }
                             }
                             Label {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.verticalCenter: parent.verticalCenter
-                                anchors.verticalCenterOffset: -12
+                                anchors.verticalCenterOffset: -14
                                 visible: !tile.pictured
                                 text: tile.modelData.named
                                       ? tile.modelData.name.split(/\s+/).filter(w => w.length > 0).slice(0, 2).map(w => w[0].toUpperCase()).join("")
                                       : "?"
                                 font.pixelSize: 30
                                 font.weight: Font.Black
-                                color: Qt.hsla(window.hue(tile.modelData.id), 0.7, 0.85, 0.9)
+                                color: Qt.hsla(tile.tint, 0.7, 0.85, 0.9)
                             }
                             Image {
                                 anchors.fill: parent
@@ -793,26 +1014,26 @@ ApplicationWindow {
                                 source: tile.modelData.thumbnail
                                 asynchronous: true
                                 fillMode: Image.PreserveAspectCrop
-                                sourceSize.width: 220
-                                sourceSize.height: 220
+                                sourceSize.width: 240
+                                sourceSize.height: 240
                             }
                             // The name, always, over a dark fade at the bottom.
                             Rectangle {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
-                                height: nameColumn.implicitHeight + 26
+                                height: nameColumn.implicitHeight + 30
                                 gradient: Gradient {
                                     GradientStop { position: 0; color: "#00000000" }
-                                    GradientStop { position: 0.45; color: "#b3000000" }
-                                    GradientStop { position: 1; color: "#e6000000" }
+                                    GradientStop { position: 0.5; color: "#b3000000" }
+                                    GradientStop { position: 1; color: "#eb000000" }
                                 }
                                 Column {
                                     id: nameColumn
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
-                                    anchors.margins: 8
+                                    anchors.margins: 10
                                     spacing: 1
                                     Label {
                                         width: parent.width
@@ -838,40 +1059,32 @@ ApplicationWindow {
                                 visible: tile.favorite
                                 anchors.right: parent.right
                                 anchors.top: parent.top
-                                anchors.margins: 6
-                                width: 22
-                                height: 22
-                                radius: 11
-                                color: "#b3000000"
-                                Label { anchors.centerIn: parent; text: "★"; color: window.warn; font.pixelSize: 12 }
+                                anchors.margins: 7
+                                width: 24
+                                height: 24
+                                radius: 12
+                                color: "#99000000"
+                                Icon { anchors.centerIn: parent; width: 13; height: 13; name: "star"; filled: true; color: window.warn }
                             }
                             Rectangle {
-                                visible: tile.broken
+                                visible: tile.broken || tile.current
                                 anchors.left: parent.left
                                 anchors.top: parent.top
-                                anchors.margins: 6
-                                width: brokenLabel.implicitWidth + 12
-                                height: 18
-                                radius: 9
-                                color: "#e6b91c1c"
-                                Label { id: brokenLabel; anchors.centerIn: parent; text: qsTr("⚠ CRASHES"); font.pixelSize: 9; font.weight: Font.Bold; color: "white" }
-                            }
-                            Rectangle {
-                                visible: tile.current
-                                anchors.left: parent.left
-                                anchors.top: parent.top
-                                anchors.margins: 6
-                                width: onLabel.implicitWidth + 14
-                                height: 18
-                                radius: 9
-                                gradient: Gradient {
-                                    orientation: Gradient.Horizontal
-                                    GradientStop { position: 0; color: window.accent }
-                                    GradientStop { position: 1; color: window.accent2 }
+                                anchors.margins: 7
+                                width: badgeLabel.implicitWidth + 14
+                                height: 20
+                                radius: 10
+                                color: tile.current ? window.accent2 : "#e6b91c1c"
+                                Label {
+                                    id: badgeLabel
+                                    anchors.centerIn: parent
+                                    text: tile.current ? qsTr("ON") : qsTr("CRASHES")
+                                    font.pixelSize: 9
+                                    font.weight: Font.Black
+                                    font.letterSpacing: 0.8
+                                    color: "white"
                                 }
-                                Label { id: onLabel; anchors.centerIn: parent; text: qsTr("● ON"); font.pixelSize: 9; font.weight: Font.Bold; color: "white" }
                             }
-                            // Outline last, over the picture.
                             Rectangle {
                                 anchors.fill: parent
                                 radius: parent.radius
@@ -879,8 +1092,8 @@ ApplicationWindow {
                                 border.width: tile.current ? 2 : 1
                                 border.color: tile.current ? window.accent2 : tileMouse.containsMouse ? Qt.alpha("white", 0.35) : Qt.alpha("white", 0.06)
                             }
-                            scale: tileMouse.pressed ? 0.97 : 1
-                            Behavior on scale { NumberAnimation { duration: 90 } }
+                            scale: tileMouse.pressed ? 0.97 : tileMouse.containsMouse ? 1.015 : 1
+                            Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
                         }
                         MouseArea {
                             id: tileMouse
@@ -898,15 +1111,12 @@ ApplicationWindow {
                             }
                             onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) window.askName(tile.modelData) }
                         }
-                        ToolTip.visible: tileMouse.containsMouse
-                        ToolTip.delay: 700
-                        ToolTip.text: qsTr("%1\n#%2 · double-click or right-click to rename").arg(tile.modelData.name).arg(tile.modelData.id)
                     }
                 }
                 Column {
                     anchors.centerIn: grid
                     width: grid.width - 40
-                    spacing: 10
+                    spacing: 12
                     visible: window.shownLenses.length === 0
                     Label {
                         width: parent.width
@@ -915,10 +1125,10 @@ ApplicationWindow {
                         color: window.quiet
                         text: !backend.lensFolderFound ? qsTr("The Lens folder cannot be found:\n%1").arg(backend.lensFolder)
                               : window.query.length > 0 ? qsTr("No Lens matches “%1”.").arg(search.text.trim())
-                              : window.shelf === "favorites" ? qsTr("No favorites yet. Right-click a Lens, or ★ at the top.")
+                              : window.shelf === "favorites" ? qsTr("No favorites yet. Right-click a Lens, or ☆ at the top.")
                               : qsTr("No Lenses in this folder.")
                     }
-                    Button2 {
+                    Btn {
                         visible: !backend.lensFolderFound
                         anchors.horizontalCenter: parent.horizontalCenter
                         primary: true
@@ -934,25 +1144,16 @@ ApplicationWindow {
                 anchors.fill: parent
                 visible: window.page === "effects"
                 clip: true
-                contentHeight: effectsColumn.height + 32
+                contentHeight: effectsColumn.height + 44
+                boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
                 Column {
                     id: effectsColumn
-                    x: 16
-                    y: 16
-                    width: effectsPage.width - 32
-                    spacing: 10
-                    Row {
-                        width: parent.width
-                        Label { text: qsTr("Effects"); font.pixelSize: 22; font.weight: Font.Bold; color: window.ink }
-                        Item { width: 10; height: 1 }
-                        Label {
-                            anchors.baseline: parent.children[0].baseline
-                            text: qsTr("%1 of %2 on").arg(backend.effectLayers.length).arg(backend.mostEffects)
-                            font.pixelSize: 12
-                            color: window.quiet
-                        }
-                    }
+                    x: 20
+                    y: 22
+                    width: effectsPage.width - 40
+                    spacing: 16
+                    PageHead { title: qsTr("Effects"); note: qsTr("%1 of %2 on").arg(backend.effectLayers.length).arg(backend.mostEffects) }
                     Label {
                         width: parent.width
                         wrapMode: Text.Wrap
@@ -960,80 +1161,77 @@ ApplicationWindow {
                         font.pixelSize: 12
                         text: qsTr("Filters laid over the Lens. Click to turn on, click again to turn off.")
                     }
-                    // The effects on, each with where it goes and how strong.
                     Repeater {
                         model: backend.effectLayers
-                        Card {
+                        Rectangle {
                             id: layerCard
                             required property var modelData
-                            spacing: 8
-                            Item {
-                                width: parent.width
-                                height: 24
-                                Label {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: layerCard.modelData.name
-                                    font.pixelSize: 14
-                                    font.weight: Font.DemiBold
-                                    color: window.ink
-                                }
-                                Pill {
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    implicitHeight: 24
-                                    text: qsTr("Off")
-                                    onClicked: backend.toggleEffect(layerCard.modelData.id)
-                                }
-                            }
-                            Row {
-                                spacing: 6
-                                Repeater {
-                                    model: window.wheres
-                                    Pill {
-                                        required property string modelData
-                                        required property int index
-                                        implicitHeight: 26
-                                        text: modelData
-                                        selected: layerCard.modelData.where === index
-                                        onClicked: backend.setEffectWhere(layerCard.modelData.id, index)
+                            width: effectsColumn.width
+                            implicitHeight: layerColumn.implicitHeight + 28
+                            radius: 14
+                            color: window.raised
+                            border.width: 1
+                            border.color: window.line
+                            Column {
+                                id: layerColumn
+                                x: 14
+                                y: 14
+                                width: parent.width - 28
+                                spacing: 10
+                                Item {
+                                    width: parent.width
+                                    height: 30
+                                    Label {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: layerCard.modelData.name
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                        color: window.ink
+                                    }
+                                    Btn {
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        implicitHeight: 30
+                                        ghost: true
+                                        glyph: "close"
+                                        onClicked: backend.toggleEffect(layerCard.modelData.id)
                                     }
                                 }
-                            }
-                            Slider {
-                                width: parent.width
-                                from: 0
-                                to: 1
-                                value: layerCard.modelData.amount
-                                onPressedChanged: if (!pressed) backend.setEffectAmount(layerCard.modelData.id, value)
-                                Accessible.name: qsTr("Strength of %1").arg(layerCard.modelData.name)
+                                Segmented {
+                                    options: window.wheres.map((label, index) => ({ label: label, value: index }))
+                                    value: layerCard.modelData.where
+                                    onChosen: v => backend.setEffectWhere(layerCard.modelData.id, v)
+                                }
+                                Slider {
+                                    width: parent.width
+                                    from: 0
+                                    to: 1
+                                    value: layerCard.modelData.amount
+                                    onPressedChanged: if (!pressed) backend.setEffectAmount(layerCard.modelData.id, value)
+                                    Accessible.name: qsTr("Strength of %1").arg(layerCard.modelData.name)
+                                }
                             }
                         }
                     }
-                    Button2 {
+                    Btn {
                         visible: backend.effectLayers.length > 1
                         text: qsTr("Turn all off")
                         onClicked: backend.clearEffects()
                     }
-                    SectionHead { text: qsTr("All effects") }
                     Flow {
                         width: parent.width
                         spacing: 8
                         Repeater {
                             model: backend.effects
-                            Pill {
+                            Chip {
                                 required property var modelData
                                 readonly property bool on: backend.effectLayers.some(layer => layer.id === modelData.id)
-                                implicitHeight: 34
                                 text: modelData.name
                                 selected: on
                                 enabled: on || backend.effectLayers.length < backend.mostEffects
                                 onClicked: backend.toggleEffect(modelData.id)
                             }
                         }
-                    }
-                    Button2 {
-                        text: qsTr("Open my effects folder")
-                        onClicked: backend.openEffectsFolder()
                     }
                 }
             }
@@ -1044,23 +1242,24 @@ ApplicationWindow {
                 anchors.fill: parent
                 visible: window.page === "settings"
                 clip: true
-                contentHeight: settingsColumn.height + 40
+                contentHeight: settingsColumn.height + 48
+                boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
                 Column {
                     id: settingsColumn
-                    x: 16
-                    y: 16
-                    width: settingsPage.width - 32
-                    spacing: 10
-                    Label { text: qsTr("Settings"); font.pixelSize: 22; font.weight: Font.Bold; color: window.ink }
+                    x: 20
+                    y: 22
+                    width: settingsPage.width - 40
+                    spacing: 22
+                    PageHead { title: qsTr("Settings"); note: "ANDY Cam " + backend.appVersion }
 
-                    SectionHead { text: qsTr("Camera") }
-                    Card {
+                    Section {
+                        title: qsTr("Camera")
+                        icon: "camera"
                         Column {
                             width: parent.width
                             spacing: 6
-                            Label { text: qsTr("Source"); color: window.ink; font.pixelSize: 13 }
-                            ComboBox {
+                            Select {
                                 width: parent.width
                                 model: backend.sources
                                 currentIndex: window.sourceIndex
@@ -1071,7 +1270,7 @@ ApplicationWindow {
                                 width: parent.width
                                 wrapMode: Text.Wrap
                                 text: backend.cameraFormat
-                                color: window.quiet
+                                color: window.faint
                                 font.pixelSize: 11
                             }
                         }
@@ -1088,144 +1287,34 @@ ApplicationWindow {
                         }
                     }
 
-                    SectionHead { text: qsTr("Face tracking") }
-                    Card {
+                    Section {
+                        title: qsTr("Face tracking")
+                        icon: "lenses"
                         Toggle {
-                            text: qsTr("NVIDIA Maxine (RTX graphics card)")
-                            detail: qsTr("NVIDIA's AI follows your face on the graphics card, without loading the CPU. Uses the “NVIDIA AR SDK” installed on the PC; nothing else to download.")
+                            text: qsTr("NVIDIA Maxine")
+                            detail: qsTr("Your RTX card follows the face, not the CPU. Uses the NVIDIA AR SDK installed on the PC.")
                             checked: backend.maxineEnabled
                             onToggled: on => backend.maxineEnabled = on
                         }
-                        Label {
-                            width: parent.width
-                            wrapMode: Text.Wrap
-                            font.pixelSize: 11
-                            color: backend.maxineReady ? window.good : (backend.maxineEnabled ? window.warn : window.quiet)
-                            text: backend.maxineStatus
-                        }
-                    }
-
-                    SectionHead { text: qsTr("Performance (CPU)") }
-                    Card {
-                        Choice {
-                            text: qsTr("Working resolution")
-                            detail: backend.processingHeight !== backend.activeHeight
-                                    ? qsTr("Takes effect at the next start.")
-                                    : qsTr("The Cam Link sends 1080p; ANDY Cam scales it to this size as it arrives, in a single pass. 720p is the sweet spot; 540p saves even more CPU.")
-                            options: [{ label: "1080p", value: 1080 }, { label: "720p", value: 720 },
-                                      { label: "540p", value: 540 }, { label: "360p", value: 360 }]
-                            value: backend.processingHeight
-                            onChosen: v => backend.processingHeight = v
-                        }
-                        Button2 {
-                            visible: backend.processingHeight !== backend.activeHeight
-                            primary: true
-                            text: qsTr("Restart ANDY Cam now")
-                            onClicked: backend.restartApp()
-                        }
-                        Choice {
-                            text: qsTr("Frames per second (maximum)")
-                            detail: qsTr("Fewer frames = less work. 30 is plenty for a stream webcam; 20 or 15 if the PC struggles.")
-                            options: [{ label: qsTr("Camera"), value: 0 }, { label: "30", value: 30 }, { label: "25", value: 25 },
-                                      { label: "20", value: 20 }, { label: "15", value: 15 }]
-                            value: backend.maxFps
-                            onChosen: v => backend.maxFps = v
-                        }
-                        Toggle {
-                            text: qsTr("Preview in the window")
-                            detail: qsTr("When off, ANDY Cam stops showing the picture but OBS still gets it. The preview also stops by itself when the window is minimized.")
-                            checked: backend.previewEnabled
-                            onToggled: on => backend.previewEnabled = on
-                        }
-                    }
-
-                    SectionHead { text: qsTr("Virtual camera") }
-                    Card {
-                        Toggle {
-                            text: qsTr("Start automatically")
-                            detail: qsTr("Turns the “ANDY Cam” camera on at launch, so OBS always finds it ready.")
-                            checked: backend.autoOutput
-                            onToggled: on => backend.autoOutput = on
-                        }
-                        Button2 {
-                            visible: !backend.windowsCamera
-                            text: qsTr("Choose the device…")
-                            enabled: !backend.publishing
-                            onClicked: deviceDialog.open()
-                        }
-                    }
-
-                    SectionHead { text: qsTr("Lenses") }
-                    Card {
-                        Column {
-                            width: parent.width
-                            spacing: 4
-                            Label { text: qsTr("Snap Camera cache folder"); color: window.ink; font.pixelSize: 13 }
-                            Label {
-                                width: parent.width
-                                wrapMode: Text.WrapAnywhere
-                                text: backend.lensFolder
-                                color: backend.lensFolderFound ? window.quiet : window.warn
-                                font.pixelSize: 11
-                            }
-                            Label {
-                                width: parent.width
-                                wrapMode: Text.Wrap
-                                text: backend.lensFolderFound ? qsTr("%1 Lenses found. Names come from the Snap Camera controller's favorites.json; rename the others with a right-click.").arg(backend.lenses.length)
-                                                              : qsTr("Folder not found.")
-                                color: window.quiet
-                                font.pixelSize: 11
-                            }
-                        }
                         Row {
-                            spacing: 8
-                            Button2 { text: qsTr("Change…"); onClicked: folderDialog.open() }
-                            Button2 { text: qsTr("Refresh"); onClicked: backend.rescanLenses() }
-                        }
-                        Toggle {
-                            text: qsTr("Start without a Lens")
-                            detail: qsTr("Otherwise, the last Lens worn comes back at launch.")
-                            checked: backend.startWithoutLens
-                            onToggled: on => backend.startWithoutLens = on
-                        }
-                        // Every Lens tried once, apart: the ones that crash are marked, and each gets its picture.
-                        Column {
                             width: parent.width
                             spacing: 8
-                            Label {
-                                width: parent.width
-                                wrapMode: Text.Wrap
-                                color: window.ink
-                                font.pixelSize: 13
-                                text: qsTr("Check all Lenses")
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 8
+                                height: 8
+                                radius: 4
+                                color: backend.maxineReady ? window.good : backend.maxineEnabled ? window.warn : window.faint
                             }
                             Label {
-                                width: parent.width
+                                width: parent.width - 16
                                 wrapMode: Text.Wrap
+                                font.pixelSize: 11
                                 color: window.quiet
-                                font.pixelSize: 11
-                                text: qsTr("Each Lens is tried on its own, on your camera's picture (sit in front of it). The ones that crash are marked “⚠ CRASHES”, and every Lens gets a thumbnail so you can spot it. Takes a few minutes; you can keep using ANDY Cam.")
-                            }
-                            ProgressBar {
-                                width: parent.width
-                                visible: backend.checkingLenses
-                                value: backend.checkProgress
-                            }
-                            Label {
-                                width: parent.width
-                                visible: backend.checkStatus.length > 0
-                                wrapMode: Text.Wrap
-                                color: backend.checkingLenses ? window.quiet : window.good
-                                font.pixelSize: 11
-                                text: backend.checkStatus
-                            }
-                            Button2 {
-                                primary: !backend.checkingLenses
-                                text: backend.checkingLenses ? qsTr("Stop") : qsTr("Start the check")
-                                onClicked: backend.checkingLenses ? backend.stopLensCheck() : backend.startLensCheck()
+                                text: backend.maxineStatus
                             }
                         }
-                        // Face Lenses need the face model, downloaded once.
+                        // Only without Maxine: the CPU's face model, downloaded once.
                         Column {
                             visible: !backend.lensResourcesReady
                             width: parent.width
@@ -1235,7 +1324,7 @@ ApplicationWindow {
                                 wrapMode: Text.Wrap
                                 color: window.warn
                                 font.pixelSize: 12
-                                text: qsTr("Lenses that follow the face need the face model (one-time download).")
+                                text: qsTr("Without Maxine, face Lenses need the face model (one-time download).")
                             }
                             ProgressBar {
                                 width: parent.width
@@ -1251,7 +1340,7 @@ ApplicationWindow {
                                 font.pixelSize: 11
                                 text: backend.resourceStatus
                             }
-                            Button2 {
+                            Btn {
                                 primary: !backend.fetchingResources
                                 text: backend.fetchingResources ? qsTr("Stop") : qsTr("Download")
                                 onClicked: backend.fetchingResources ? backend.cancelLensResources() : backend.fetchLensResources()
@@ -1259,15 +1348,129 @@ ApplicationWindow {
                         }
                     }
 
-                    SectionHead { text: qsTr("OSC remote control") }
-                    Card {
-                        Label {
-                            width: parent.width
-                            wrapMode: Text.Wrap
-                            text: backend.oscStatus
-                            color: backend.oscStatus.indexOf("OSC on") === 0 ? window.good : window.warn
-                            font.pixelSize: 12
+                    Section {
+                        title: qsTr("Performance")
+                        icon: "settings"
+                        Choice {
+                            text: qsTr("Working resolution")
+                            detail: backend.processingHeight !== backend.activeHeight
+                                    ? qsTr("Takes effect at the next start.")
+                                    : qsTr("The Cam Link's 1080p is scaled to this as it arrives. 720p is the sweet spot.")
+                            options: [{ label: "1080p", value: 1080 }, { label: "720p", value: 720 },
+                                      { label: "540p", value: 540 }, { label: "360p", value: 360 }]
+                            value: backend.processingHeight
+                            onChosen: v => backend.processingHeight = v
                         }
+                        Btn {
+                            visible: backend.processingHeight !== backend.activeHeight
+                            primary: true
+                            text: qsTr("Restart ANDY Cam now")
+                            onClicked: backend.restartApp()
+                        }
+                        Choice {
+                            text: qsTr("Frames per second")
+                            detail: qsTr("Fewer frames, less work. 30 is plenty for a stream.")
+                            options: [{ label: qsTr("Camera"), value: 0 }, { label: "30", value: 30 }, { label: "25", value: 25 },
+                                      { label: "20", value: 20 }, { label: "15", value: 15 }]
+                            value: backend.maxFps
+                            onChosen: v => backend.maxFps = v
+                        }
+                        Toggle {
+                            text: qsTr("Preview in the window")
+                            detail: qsTr("Off: OBS still gets the picture. The preview also stops when the window is hidden.")
+                            checked: backend.previewEnabled
+                            onToggled: on => backend.previewEnabled = on
+                        }
+                    }
+
+                    Section {
+                        title: qsTr("Startup")
+                        icon: "live"
+                        Toggle {
+                            text: qsTr("Virtual camera on at launch")
+                            detail: qsTr("OBS always finds the “ANDY Cam” camera ready.")
+                            checked: backend.autoOutput
+                            onToggled: on => backend.autoOutput = on
+                        }
+                        Toggle {
+                            text: qsTr("Start minimized")
+                            detail: backend.trayAvailable ? qsTr("Opens straight into the icon next to the clock.")
+                                                          : qsTr("Opens minimized in the taskbar.")
+                            checked: backend.startMinimized
+                            onToggled: on => backend.startMinimized = on
+                        }
+                        Toggle {
+                            visible: backend.trayAvailable
+                            text: qsTr("Close button minimizes to the clock")
+                            detail: qsTr("The virtual camera keeps going. To quit: right-click the icon → Quit.")
+                            checked: backend.closeToTray
+                            onToggled: on => backend.closeToTray = on
+                        }
+                        Toggle {
+                            text: qsTr("Start without a Lens")
+                            detail: qsTr("Otherwise, the last Lens worn comes back.")
+                            checked: backend.startWithoutLens
+                            onToggled: on => backend.startWithoutLens = on
+                        }
+                    }
+
+                    Section {
+                        title: qsTr("Lenses")
+                        icon: "lenses"
+                        Column {
+                            width: parent.width
+                            spacing: 4
+                            Label { text: qsTr("Snap Camera Lens folder"); color: window.ink; font.pixelSize: 13; font.weight: Font.Medium }
+                            Label {
+                                width: parent.width
+                                wrapMode: Text.WrapAnywhere
+                                text: backend.lensFolder
+                                color: backend.lensFolderFound ? window.quiet : window.warn
+                                font.pixelSize: 11
+                            }
+                        }
+                        Row {
+                            spacing: 8
+                            Btn { text: qsTr("Change…"); onClicked: folderDialog.open() }
+                            Btn { text: qsTr("Refresh"); onClicked: backend.rescanLenses() }
+                        }
+                        Rectangle { width: parent.width; height: 1; color: window.line }
+                        Column {
+                            width: parent.width
+                            spacing: 8
+                            Label { text: qsTr("Check all Lenses"); color: window.ink; font.pixelSize: 13; font.weight: Font.Medium }
+                            Label {
+                                width: parent.width
+                                wrapMode: Text.Wrap
+                                color: window.quiet
+                                font.pixelSize: 11
+                                text: qsTr("Sit in front of the camera. Each Lens is tried on its own: the ones that crash get marked, and the ones without a picture get a thumbnail.")
+                            }
+                            ProgressBar {
+                                width: parent.width
+                                visible: backend.checkingLenses
+                                value: backend.checkProgress
+                            }
+                            Label {
+                                width: parent.width
+                                visible: backend.checkStatus.length > 0
+                                wrapMode: Text.Wrap
+                                color: backend.checkingLenses ? window.quiet : window.good
+                                font.pixelSize: 11
+                                text: backend.checkStatus
+                            }
+                            Btn {
+                                primary: !backend.checkingLenses
+                                glyph: backend.checkingLenses ? "close" : "check"
+                                text: backend.checkingLenses ? qsTr("Stop") : qsTr("Start the check")
+                                onClicked: backend.checkingLenses ? backend.stopLensCheck() : backend.startLensCheck()
+                            }
+                        }
+                    }
+
+                    Section {
+                        title: qsTr("OSC remote")
+                        icon: "remote"
                         Row {
                             spacing: 10
                             Label { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Port"); color: window.ink }
@@ -1284,57 +1487,42 @@ ApplicationWindow {
                         Toggle {
                             id: oscRemoteToggle
                             text: qsTr("Accept other devices on the network")
-                            detail: qsTr("To control it from a phone or another PC. Otherwise, from this PC only.")
+                            detail: qsTr("To control it from a phone or another PC.")
                             checked: backend.oscRemote
                             onToggled: on => checked = on
                         }
+                        Btn {
+                            primary: true
+                            text: qsTr("Apply")
+                            onClicked: backend.setOsc(oscPortBox.value, oscRemoteToggle.checked)
+                        }
                         Row {
-                            spacing: 8
-                            Button2 {
-                                primary: true
-                                text: qsTr("Apply")
-                                onClicked: backend.setOsc(oscPortBox.value, oscRemoteToggle.checked)
-                            }
-                            Button2 { text: qsTr("Open favorites.json"); onClicked: backend.openFavoritesFolder() }
-                        }
-                        Label {
                             width: parent.width
-                            wrapMode: Text.Wrap
-                            color: window.quiet
-                            font.pixelSize: 11
-                            text: qsTr("Same addresses as your Snap Camera controller: /snapcam/favorite/<number>, /snapcam/lens, /snapcam/clear, /snapcam/random, /snapcam/next, /snapcam/previous. Port 0 = OSC off.")
+                            spacing: 8
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 8
+                                height: 8
+                                radius: 4
+                                color: window.oscOn ? window.good : window.warn
+                            }
+                            Label {
+                                width: parent.width - 16
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 11
+                                color: window.quiet
+                                text: backend.oscStatus
+                            }
                         }
-                    }
-
-                    SectionHead { text: qsTr("Startup and window") }
-                    Card {
-                        Toggle {
-                            text: qsTr("Start minimized")
-                            detail: backend.trayAvailable ? qsTr("ANDY Cam opens straight into the icon next to the clock, virtual camera ready.")
-                                                          : qsTr("The window opens minimized in the taskbar.")
-                            checked: backend.startMinimized
-                            onToggled: on => backend.startMinimized = on
-                        }
-                        Toggle {
-                            visible: backend.trayAvailable
-                            text: qsTr("Close button minimizes to the clock")
-                            detail: qsTr("Closing the window puts it in the icon by the clock: the virtual camera keeps going. To really quit: right-click the icon → Quit.")
-                            checked: backend.closeToTray
-                            onToggled: on => backend.closeToTray = on
-                        }
-                    }
-                    Label {
-                        topPadding: 8
-                        text: qsTr("ANDY Cam %1").arg(backend.appVersion)
-                        color: window.faint
-                        font.pixelSize: 11
                     }
                 }
             }
         }
     }
 
-    // ---- Menus and dialogs ----
+    // =====================================================================
+    // Menus and dialogs
+    // =====================================================================
     Menu {
         id: lensMenu
         property var lens: null
@@ -1358,7 +1546,7 @@ ApplicationWindow {
         }
         MenuItem {
             text: qsTr("Retake the thumbnail")
-            enabled: lensMenu.lens && lensMenu.lens.path === backend.lensPath
+            enabled: lensMenu.lens !== null && lensMenu.lens.path === backend.lensPath
             onTriggered: backend.takeThumbnail()
         }
     }
@@ -1390,37 +1578,8 @@ ApplicationWindow {
         nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.webp *.bmp)")]
         onAccepted: backend.chooseLensPhoto(selectedFile)
     }
-    Dialog {
-        id: deviceDialog
-        anchors.centerIn: parent
-        title: qsTr("Virtual camera device")
-        modal: true
-        standardButtons: Dialog.Close
-        ColumnLayout {
-            spacing: 10
-            ComboBox {
-                visible: backend.outputDevices.length > 0
-                Layout.preferredWidth: 420
-                model: backend.outputDeviceNames
-                currentIndex: Math.max(0, backend.outputDevices.indexOf(backend.outputDevice))
-                onActivated: backend.outputDevice = backend.outputDevices[currentIndex]
-            }
-            Label {
-                Layout.preferredWidth: 420
-                wrapMode: Text.Wrap
-                text: qsTr("To create a device for ANDY Cam:")
-            }
-            TextArea {
-                Layout.preferredWidth: 420
-                readOnly: true
-                selectByMouse: true
-                font.family: "monospace"
-                text: backend.createDeviceCommand()
-            }
-        }
-    }
 
-    Shortcut { sequences: [StandardKey.Quit]; onActivated: Qt.quit() }
+    Shortcut { sequences: [StandardKey.Quit]; onActivated: { window.quitting = true; Qt.quit() } }
     Shortcut { sequences: [StandardKey.Find]; onActivated: { window.page = "lenses"; search.forceActiveFocus() } }
     Connections {
         target: backend

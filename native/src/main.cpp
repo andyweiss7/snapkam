@@ -21,6 +21,7 @@
 #include "oscserver.h"
 #include "cameraframe.h"
 #include "maxineface.h"
+#include "snapcache.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QRandomGenerator>
@@ -260,6 +261,15 @@ public:
         connect(&wornSafely, &QTimer::timeout, this, [this] { settings.remove("lensCheck/wearing"); });
         photoNeeded = renderer && renderer->needsPhoto();
         readCatalog();
+        connect(&snapCacheRead, &QFutureWatcher<SnapCacheFinds>::finished, this, [this] {
+            const SnapCacheFinds finds = snapCacheRead.result();
+            fprintf(stderr, "snap camera cache: %d files, %d names, %d pictures\n", finds.filesRead,
+                    int(finds.names.size()), int(finds.pictures.size()));
+            snapCacheNames = finds.names;
+            if (!finds.names.isEmpty() || !finds.pictures.isEmpty())
+                readCatalog();
+        });
+        readSnapCacheInBackground();
         // A Lens given on the command line is shown by its catalog name and marked in the browser.
         if (!archive.isEmpty()) {
             activePath = QDir::cleanPath(QFileInfo(archive).absoluteFilePath());
@@ -546,20 +556,6 @@ public:
     {
         stack.clear();
         applyEffects();
-    }
-    // Opens the folder of the user's own effects, with a first one to change if it is empty.
-    Q_INVOKABLE void openEffectsFolder()
-    {
-        QDir folder(userEffects);
-        folder.mkpath(".");
-        if (folder.entryList({"*.glsl"}, QDir::Files).isEmpty()) {
-            QFile::copy(":/effects/README.txt", folder.filePath("README.txt"));
-            QFile::copy(":/effects/channel-drift.glsl", folder.filePath("my-first-effect.glsl"));
-            for (const char *name : {"README.txt", "my-first-effect.glsl"})
-                QFile::setPermissions(folder.filePath(name), QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
-        }
-        QDesktopServices::openUrl(QUrl::fromLocalFile(folder.absolutePath()));
-        refreshEffects();
     }
     // Reads the effect folders again; a changed file in use is drawn at once.
     void refreshEffects()
@@ -1061,11 +1057,6 @@ public:
                 return path;
         return paths.value(0);
     }
-    // The command that makes a loopback device for this app.
-    Q_INVOKABLE QString createDeviceCommand() const
-    {
-        return QStringLiteral("sudo modprobe v4l2loopback\nsudo v4l2loopback-ctl add -n 'SnapKam' -x 1");
-    }
     void setOutputDevice(const QString &path)
     {
         settings.setValue("outputDevice", path);
@@ -1300,12 +1291,6 @@ public:
         QCoreApplication::quit();
     }
 
-    Q_INVOKABLE void openFavoritesFolder()
-    {
-        exportFavorites();
-        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(favoritesFile()).absolutePath()));
-    }
-
     // Adds the Lenses of a Snap Camera favorites list (the OSC controller's
     // favorites.json, or a plain list of ids) from Jaku's archive, and stars them.
 
@@ -1369,96 +1354,42 @@ private:
         const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
         settings.setValue("lensFolder", QDir::cleanPath(path));
         readCatalog();
+        readSnapCacheInBackground();
         emit settingsChanged();
     }
-    Q_INVOKABLE void rescanLenses() { readCatalog(); }
+    Q_INVOKABLE void rescanLenses()
+    {
+        readCatalog();
+        readSnapCacheInBackground();
+    }
     // Names other tools gave the Lenses: the Snap Camera OSC controller's favorites.json (beside the
     // Snap Camera folder), and any favorites.json in the cache folder's parents.
-    // Lens names found in any JSON Snap Camera (or its OSC controller) left around: objects with
-    // a numeric Lens id and a name. Read once per run; Snap Camera's own data folders and the
-    // folders above the Lens folder, but not the Lens folders themselves.
-    mutable QHash<QString, QString> scannedNames;
-    mutable QString scannedFor;
-    static void collectNames(const QJsonValue &value, QHash<QString, QString> &names, int depth)
+    // Names and pictures Snap Camera left in its folders (snapcache.h), read once in the background
+    // at launch: the pictures become the Lenses' thumbnails, the names their names.
+    QHash<QString, QString> snapCacheNames;
+    QFutureWatcher<SnapCacheFinds> snapCacheRead;
+    void readSnapCacheInBackground()
     {
-        if (depth > 12)
+        if (snapCacheRead.isRunning())
             return;
-        if (value.isArray()) {
-            for (const QJsonValue &item : value.toArray())
-                collectNames(item, names, depth + 1);
-            return;
-        }
-        if (!value.isObject())
-            return;
-        const QJsonObject object = value.toObject();
-        static const QRegularExpression digits(QStringLiteral("\\A[0-9]{6,20}\\z"));
-        QString id;
-        for (const char *key : {"lens_id", "lensId", "id", "lensID"}) {
-            const QString text = object.value(QLatin1String(key)).toVariant().toString().trimmed();
-            if (digits.match(text).hasMatch()) {
-                id = text;
-                break;
-            }
-        }
-        if (!id.isEmpty()) {
-            for (const char *key : {"lens_name", "lensName", "name", "title", "display_name"}) {
-                const QString name = object.value(QLatin1String(key)).toString().trimmed();
-                if (!name.isEmpty() && name.size() <= 80 && name != id) {
-                    if (!names.contains(id))
-                        names.insert(id, name);
-                    break;
-                }
-            }
-        }
-        for (auto it = object.begin(); it != object.end(); ++it)
-            if (it.value().isObject() || it.value().isArray())
-                collectNames(it.value(), names, depth + 1);
-    }
-    const QHash<QString, QString> &scanNames(const QDir &folder) const
-    {
-        if (scannedFor == folder.path())
-            return scannedNames;
-        scannedFor = folder.path();
-        scannedNames.clear();
+        const QDir folder(lensFolder());
         QStringList roots;
         QDir up = folder;
-        for (int level = 0; level < 3 && up.cdUp(); ++level)
-            roots << up.path();
+        // The folder a few levels above the Lenses (Snap Camera's own), never a drive's root.
+        for (int level = 0; level < 3 && up.cdUp() && !up.isRoot(); ++level)
+            roots = QStringList{up.path()};
         for (const char *variable : {"LOCALAPPDATA", "APPDATA"}) {
             const QString base = qEnvironmentVariable(variable);
             if (!base.isEmpty())
                 roots << QDir(base).filePath("Snap");
         }
-        const QString skip = QDir::cleanPath(folder.path());
-        int read = 0;
-        for (const QString &root : std::as_const(roots)) {
-            QDirIterator it(root, {"*.json", "*.txt"}, QDir::Files, QDirIterator::Subdirectories);
-            while (it.hasNext() && read < 400) {
-                const QString path = it.next();
-                if (QDir::cleanPath(path).startsWith(skip + "/") || it.fileInfo().size() > 20 * 1024 * 1024)
-                    continue;
-                ++read;
-                QFile file(path);
-                if (!file.open(QIODevice::ReadOnly))
-                    continue;
-                const QByteArray data = file.readAll();
-                if (path.endsWith(".txt", Qt::CaseInsensitive)) {
-                    // A list written by hand: one "number name" per line (; , tab or space between).
-                    static const QRegularExpression line(QStringLiteral("^\\s*([0-9]{6,20})\\s*[;,\\t: =-]\\s*(.+?)\\s*$"));
-                    for (const QString &text : QString::fromUtf8(data).split('\n')) {
-                        const auto match = line.match(text);
-                        if (match.hasMatch() && !scannedNames.contains(match.captured(1)))
-                            scannedNames.insert(match.captured(1), match.captured(2).left(80));
-                    }
-                    continue;
-                }
-                const QJsonDocument document = QJsonDocument::fromJson(data);
-                if (!document.isNull())
-                    collectNames(document.isArray() ? QJsonValue(document.array()) : QJsonValue(document.object()), scannedNames, 0);
-            }
-        }
-        fprintf(stderr, "lens names: %d found in %d files\n", int(scannedNames.size()), read);
-        return scannedNames;
+        QStringList wanted;
+        for (const QVariant &entry : std::as_const(catalog))
+            wanted << entry.toMap().value("id").toString();
+        const QString thumbnails = QDir(Paths::userRuntime()).filePath("lens-thumbnails");
+        snapCacheRead.setFuture(QtConcurrent::run([roots, skip = folder.path(), thumbnails, wanted] {
+            return readSnapCache(roots, skip, thumbnails, wanted);
+        }));
     }
     QHash<QString, QString> knownLensNames(const QDir &folder, QStringList *order) const
     {
@@ -1484,7 +1415,7 @@ private:
             if (!up.cdUp())
                 break;
         }
-        const QHash<QString, QString> &more = scanNames(folder);
+        const QHash<QString, QString> &more = snapCacheNames;
         for (auto it = more.begin(); it != more.end(); ++it)
             if (!names.contains(it.key()))
                 names.insert(it.key(), it.value());
@@ -1507,9 +1438,7 @@ private:
             QString name = settings.value(id).toString().trimmed();
             if (name.isEmpty())
                 name = found.value(id);
-            QString thumbnail = runtime.filePath("lens-thumbnails/" + id + ".jpg");
-            if (!QFile::exists(thumbnail))
-                thumbnail = snapIcon(folder, id);
+            const QString thumbnail = runtime.filePath("lens-thumbnails/" + id + ".jpg");
             const QVariantMap entry{
                 {"id", id},
                 {"name", name.isEmpty() ? tr("Lens %1").arg(id) : name},
@@ -1687,31 +1616,6 @@ private:
         limit->start(30000); // a Lens that takes longer than this hangs
     }
 
-    // A picture Snap Camera itself may have kept for the Lens beside its cache (an icon named by
-    // the Lens's number in another folder of the cache). Empty when there is none.
-    QString snapIcon(const QDir &lensFolder, const QString &id) const
-    {
-        if (snapIconFolders.isEmpty() && !snapIconsLooked) {
-            snapIconsLooked = true;
-            QDir cache = lensFolder;
-            if (cache.cdUp())
-                for (const QString &name : cache.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
-                    if (QDir::cleanPath(cache.filePath(name)) != QDir::cleanPath(lensFolder.path()))
-                        snapIconFolders << cache.filePath(name);
-        }
-        for (const QString &dir : std::as_const(snapIconFolders))
-            for (const char *ext : {".png", ".jpg", ".jpeg", ".webp"}) {
-                const QString file = QDir(dir).filePath(id + QLatin1String(ext));
-                if (QFile::exists(file))
-                    return file;
-                const QString inside = QDir(dir).filePath(id + "/icon" + QLatin1String(ext));
-                if (QFile::exists(inside))
-                    return inside;
-            }
-        return {};
-    }
-    mutable QStringList snapIconFolders;
-    mutable bool snapIconsLooked = false;
 
     // A picture for the Lens being worn, from the picture going out: its middle square.
     Q_INVOKABLE void takeThumbnail()
