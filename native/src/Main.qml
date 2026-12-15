@@ -64,7 +64,7 @@ ApplicationWindow {
     // ---- State ----
     property string page: "lenses"          // lenses, effects, settings
     property string shelf: "all"            // all, favorites, broken
-    property int sourceIndex: 0
+    readonly property int sourceIndex: backend.sourceIndex
     property bool touchMoved: false
     property bool quitting: false            // set by the icon's "Quit": the cross then closes for real
     readonly property string query: search.text.trim().toLowerCase()
@@ -825,7 +825,7 @@ ApplicationWindow {
                     Layout.preferredWidth: 280
                     model: backend.sources
                     currentIndex: window.sourceIndex
-                    onActivated: index => { window.sourceIndex = index; backend.selectSource(index) }
+                    onActivated: index => backend.selectSource(index)
                     Accessible.name: qsTr("Camera")
                 }
             }
@@ -1326,7 +1326,7 @@ ApplicationWindow {
                                 width: parent.width
                                 model: backend.sources
                                 currentIndex: window.sourceIndex
-                                onActivated: index => { window.sourceIndex = index; backend.selectSource(index) }
+                                onActivated: index => backend.selectSource(index)
                             }
                             Label {
                                 visible: backend.cameraFormat.length > 0 && window.sourceIndex > 0
@@ -1482,24 +1482,6 @@ ApplicationWindow {
                         icon: "lenses"
                         Column {
                             width: parent.width
-                            spacing: 4
-                            Label { text: qsTr("Snap Camera Lens folder"); color: window.ink; font.pixelSize: 13; font.weight: Font.Medium }
-                            Label {
-                                width: parent.width
-                                wrapMode: Text.WrapAnywhere
-                                text: backend.lensFolder
-                                color: backend.lensFolderFound ? window.quiet : window.warn
-                                font.pixelSize: 11
-                            }
-                        }
-                        Row {
-                            spacing: 8
-                            Btn { text: qsTr("Change…"); onClicked: folderDialog.open() }
-                            Btn { text: qsTr("Refresh"); onClicked: backend.rescanLenses() }
-                        }
-                        Rectangle { width: parent.width; height: 1; color: window.line }
-                        Column {
-                            width: parent.width
                             spacing: 8
                             Label { text: qsTr("Check all Lenses"); color: window.ink; font.pixelSize: 13; font.weight: Font.Medium }
                             Label {
@@ -1650,8 +1632,10 @@ ApplicationWindow {
     }
     Component.onCompleted: {
         backend.attach(preview.videoSink)
-        window.sourceIndex = startWithPattern ? 0 : backend.autoCamera ? backend.startSource() : (backend.sources.length > 1 ? 1 : 0)
-        backend.selectSource(window.sourceIndex)
+        if (startWithPattern)
+            backend.selectSource(0, false)
+        else
+            backend.startCamera()
         backend.restoreLastLens()
         if (startTab !== "")
             window.page = startTab

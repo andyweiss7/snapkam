@@ -90,6 +90,7 @@ class CameraController : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QStringList sources READ sources NOTIFY sourcesChanged)
+    Q_PROPERTY(int sourceIndex READ sourceIndex NOTIFY sourcesChanged)
     Q_PROPERTY(QString status MEMBER status NOTIFY statusChanged)
     Q_PROPERTY(bool publishing READ publishing NOTIFY publishingChanged)
     Q_PROPERTY(QString faceStatus READ faceStatus NOTIFY lensChanged)
@@ -298,6 +299,12 @@ public:
         });
         connect(&devices, &QMediaDevices::videoInputsChanged, this, [this] {
             emit sourcesChanged();
+            // The chosen camera comes back by itself when Windows lists it (late at startup, or plugged back in).
+            if (cameraStarted && autoCamera()) {
+                const int saved = savedSource();
+                if (saved > 0 && saved != sourceIndex())
+                    selectSource(saved, false);
+            }
         });
         timer.setInterval(33);
         connect(&timer, &QTimer::timeout, this, [this] {
@@ -907,9 +914,32 @@ public:
             }));
     }
 
-    Q_INVOKABLE void selectSource(int index)
+    // Opens the camera chosen last time (or the first one), without changing what is remembered.
+    Q_INVOKABLE void startCamera()
+    {
+        cameraStarted = true;
+        selectSource(autoCamera() ? startSource() : (sources().size() > 1 ? 1 : 0), false);
+    }
+    // The open source in sources(): 0 for the test pattern.
+    int sourceIndex() const
+    {
+        if (!camera)
+            return 0;
+        const auto inputs = cameraInputs();
+        for (int i = 0; i < inputs.size(); ++i)
+            if (inputs.at(i).id() == activeCameraId)
+                return i + 1;
+        return 0;
+    }
+    // `remember`: the choice is kept for the next start (a choice by hand; not a fallback).
+    Q_INVOKABLE void selectSource(int index, bool remember = true)
     {
         ++sourceGeneration;
+        activeCameraId.clear();
+        if (remember && index == 0) {
+            settings.setValue("camera/id", QByteArray("pattern"));
+            settings.remove("camera/name");
+        }
         pendingFrame = {};
         resetPending = true;
         timer.stop();
@@ -942,7 +972,11 @@ public:
             }
             if (!preferred.isNull())
                 camera->setCameraFormat(preferred);
-            settings.setValue("camera/name", device.description());
+            activeCameraId = device.id();
+            if (remember) {
+                settings.setValue("camera/id", device.id());
+                settings.setValue("camera/name", device.description());
+            }
             cameraFormatText = preferred.isNull() ? QString()
                 : tr("%1 × %2, %3 fps from the camera; processed at %4 × %5")
                       .arg(preferred.resolution().width()).arg(preferred.resolution().height())
@@ -962,6 +996,7 @@ public:
         } else {
             setStatus(tr("Choose a camera."));
         }
+        emit sourcesChanged();
     }
 
     // Every camera the system offers. Loopback devices stay in the list: one may
@@ -1232,13 +1267,28 @@ public:
         settings.setValue("virtualcam/auto", value);
         emit settingsChanged();
     }
+    // The remembered camera's place in sources(): by its id, else its name; -1 when it is not there.
+    int savedSource() const
+    {
+        const QByteArray id = settings.value("camera/id").toByteArray();
+        if (id == "pattern")
+            return 0;
+        const auto inputs = cameraInputs();
+        for (int i = 0; i < inputs.size(); ++i)
+            if (!id.isEmpty() && inputs.at(i).id() == id)
+                return i + 1;
+        const QString name = settings.value("camera/name").toString();
+        for (int i = 0; i < inputs.size(); ++i)
+            if (!name.isEmpty() && inputs.at(i).description() == name)
+                return i + 1;
+        return -1;
+    }
     Q_INVOKABLE int startSource() const
     {
-        const QStringList names = sources();
-        const int saved = names.indexOf(settings.value("camera/name").toString());
-        if (saved > 0)
+        const int saved = savedSource();
+        if (saved >= 0)
             return saved;
-        return names.size() > 1 ? 1 : 0;
+        return sources().size() > 1 ? 1 : 0;
     }
     int oscPortSetting() const { return settings.value("osc/port", 9010).toInt(); }
     bool oscRemote() const { return settings.value("osc/host", "127.0.0.1").toString() == "0.0.0.0"; }
@@ -1733,6 +1783,8 @@ private:
     }
 
     QMediaDevices devices;
+    QByteArray activeCameraId;
+    bool cameraStarted = false;
     QMediaCaptureSession capture;
     QVideoSink input;
     QPointer<QVideoSink> preview;
