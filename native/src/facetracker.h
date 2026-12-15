@@ -11,6 +11,8 @@ public:
     FaceTracker();
     ~FaceTracker();
     bool load(const QString &path, QString &error);
+    // Without dlib's 68-point model: faces then come from NVIDIA Maxine alone (maxineface.h).
+    bool loadWithoutModel(QString &error);
     // Points are in `frame` pixels. With `searchWidth` below the frame's width,
     // the search for new faces runs on a copy scaled to that width (it is the
     // slow part); landmarks are always read from the frame itself.

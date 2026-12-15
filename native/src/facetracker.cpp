@@ -44,6 +44,7 @@ struct FaceTracker::State {
     PipeHelper finder; // tools/face_detector.py, when used
     bool meshInUse = false;
     bool maxineInUse = false;
+    bool noPredictor = false; // loaded without dlib's model: NVIDIA Maxine only
     int meshExtra = 0;              // numbers the helper sends after each answer's points and score
     int meshModel = 1;              // whose points the helper sends (facetrack.h, meshMap)
     OwnLandmarkMap ownMap;          // ownlandmarks.h; used when valid
@@ -84,6 +85,18 @@ bool FaceTracker::load(const QString &path, QString &error)
     }
 #else
     Q_UNUSED(path);
+    error = QStringLiteral("This build requires dlib for face tracking.");
+    return false;
+#endif
+}
+
+bool FaceTracker::loadWithoutModel(QString &error)
+{
+#ifdef SNAPCAM_DLIB
+    state = std::make_unique<State>();
+    state->noPredictor = true;
+    return true;
+#else
     error = QStringLiteral("This build requires dlib for face tracking.");
     return false;
 #endif
@@ -491,6 +504,8 @@ QList<FacePoints> FaceTracker::locate(const QImage &frame, int searchWidth)
             return faces;
         }
     }
+    if (state->noPredictor)
+        return faces; // nothing else to follow faces with
     if (state->maxineInUse) {
         state->maxineInUse = false;
         state->tracks.clear();

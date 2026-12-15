@@ -186,6 +186,8 @@ public:
             emit hintChanged();
         });
         renderThread.setMaxThreadCount(1);
+        if (MaxineFace::wanted())
+            QTimer::singleShot(0, this, [this] { startMaxine(false); });
         connect(&rendered, &QFutureWatcher<QImage>::finished, this, [this] {
             rendering = false;
             if (activeGeneration == sourceGeneration)
@@ -411,7 +413,8 @@ public:
     bool lensResourcesReady() const
     {
 #ifdef SNAPCAM_DLIB
-        const bool tracksFaces = true;
+        // With NVIDIA Maxine chosen, faces need no download.
+        const bool tracksFaces = !MaxineFace::wanted();
 #else
         const bool tracksFaces = false;
 #endif
@@ -1229,27 +1232,36 @@ public:
     }
     // Face tracking with NVIDIA Maxine on the graphics card (Windows, NVIDIA AR SDK installed).
     // It follows the face at once; the processor's face helpers stop with the next Lens.
-    bool maxineEnabled() const { return settings.value("face/maxine", false).toBool(); }
+    bool maxineEnabled() const { return settings.value("face/maxine", true).toBool(); }
     void setMaxineEnabled(bool value)
     {
         settings.setValue("face/maxine", value);
         MaxineFace::setWanted(value);
         emit settingsChanged();
-        if (value && !MaxineFace::ready()) {
-            auto *watcher = new QFutureWatcher<bool>(this);
-            connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher] {
-                watcher->deleteLater();
-                emit settingsChanged();
+        startMaxine(true);
+    }
+    // Loads Maxine off the window's thread; then shows its state and, with `reload`, wears the
+    // Lens again so it follows faces the chosen way.
+    void startMaxine(bool reload)
+    {
+        auto *watcher = new QFutureWatcher<bool>(this);
+        connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher, reload] {
+            watcher->deleteLater();
+            emit settingsChanged();
+            emit resourcesChanged();
+            if (reload && MaxineFace::wanted())
                 setStatus(MaxineFace::status());
-            });
-            watcher->setFuture(QtConcurrent::run([] { return MaxineFace::start(); }));
-        }
+            if (reload && lensResourcesReady() && !activePath.isEmpty())
+                loadLens(activePath, activeLens);
+        });
+        const bool wanted = MaxineFace::wanted();
+        watcher->setFuture(QtConcurrent::run([wanted] { return wanted ? MaxineFace::start() : false; }));
     }
     bool maxineReady() const { return MaxineFace::ready(); }
     QString maxineStatus() const
     {
         if (!maxineEnabled())
-            return MaxineFace::ready() ? MaxineFace::status() : QStringLiteral("Désactivé : le suivi standard (processeur) est utilisé.");
+            return MaxineFace::ready() ? MaxineFace::status() : QStringLiteral("Désactivé : le visage est suivi par le processeur (il faut alors le modèle de visage, voir Lenses).");
         return MaxineFace::status();
     }
     static QString appVersion() { return QStringLiteral("2.0"); }
@@ -1891,9 +1903,12 @@ public:
         options.facePatchesPath = lensFacePatchesPath(archivePath);
         fprintf(stderr, "Resources: %s\n", qPrintable(QDir::cleanPath(options.coreResources)));
         options.faceModel = Paths::faceModel(faceModel);
+        // NVIDIA Maxine follows faces on the graphics card; dlib's model is then only a fallback.
+        options.maxineFaces = MaxineFace::wanted() && MaxineFace::start();
         if (!QFile::exists(options.faceModel)) {
             options.faceModel.clear();
-            note = QObject::tr("Face effects require a 68-landmark model.");
+            if (!options.maxineFaces)
+                note = MaxineFace::wanted() ? MaxineFace::status() : QObject::tr("Face effects require a 68-landmark model.");
         }
         options.trackingWidth = 640;
         options.runScripts = true;
@@ -1917,7 +1932,7 @@ public:
         }
         // NVIDIA Maxine (Réglages) follows the face on the graphics card: the Python face helpers
         // are then not started at all, which is most of the processor's work saved.
-        const bool maxine = !options.faceModel.isEmpty() && MaxineFace::wanted() && MaxineFace::start();
+        const bool maxine = options.maxineFaces;
         if (!maxine && !options.faceModel.isEmpty() && QFile::exists(landmarkPython) && QFile::exists(landmarkTool) &&
             !qEnvironmentVariableIsSet("SNAPCAM_NO_FACE_MESH")) {
             options.landmarkProgram = landmarkPython;
@@ -2238,7 +2253,7 @@ int main(int argc, char **argv)
         };
     }
     // The live app works at the size chosen in its settings (720p unless changed), 16:9.
-    MaxineFace::setWanted(QSettings("snapkam", "snapkam").value("face/maxine", false).toBool());
+    MaxineFace::setWanted(QSettings("snapkam", "snapkam").value("face/maxine", true).toBool());
     const int workHeight = parser.isSet("render-frame") ? 720 : CameraController::savedProcessingHeight();
     auto initialRenderer = std::make_shared<LensRenderer>(QSize(workHeight * 16 / 9, workHeight));
     auto &renderer = *initialRenderer;

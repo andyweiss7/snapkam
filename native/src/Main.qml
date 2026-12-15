@@ -935,7 +935,7 @@ ApplicationWindow {
                     Card {
                         Toggle {
                             text: qsTr("NVIDIA Maxine (carte graphique RTX)")
-                            detail: qsTr("L’IA de NVIDIA trouve le visage sur la carte graphique au lieu du processeur. Il faut le « NVIDIA AR SDK » installé. Le gain processeur complet arrive à la Lens suivante.")
+                            detail: qsTr("L’IA de NVIDIA suit le visage sur la carte graphique, sans charger le processeur. Utilise le « NVIDIA AR SDK » installé sur le PC ; aucun autre téléchargement.")
                             checked: backend.maxineEnabled
                             onToggled: on => backend.maxineEnabled = on
                         }

@@ -167,10 +167,12 @@ bool GpuLensRenderer::load(const QByteArray &archiveBytes, const GpuLensOptions 
     host.reset();
     if (!runner.init(QDir(options.coreResources).filePath("scenarium"), error))
         return false;
-    trackFaces = !options.faceModel.isEmpty();
+    trackFaces = !options.faceModel.isEmpty() || options.maxineFaces;
     if (trackFaces) {
         const QDir landmarks(QDir(options.coreResources).filePath("Landmarks"));
-        if (!tracker.load(options.faceModel, error) ||
+        const bool trackerLoaded = options.faceModel.isEmpty() ? tracker.loadWithoutModel(error)
+                                                               : tracker.load(options.faceModel, error);
+        if (!trackerLoaded ||
             !faceTrianglesFor(landmarks.path(), false, faceTriangles) ||
             !faceTrianglesFor(landmarks.path(), true, mouthTriangles)) {
             error = QStringLiteral("Face tracking: %1")

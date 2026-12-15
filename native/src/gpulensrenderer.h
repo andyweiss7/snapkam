@@ -38,7 +38,9 @@ struct GpuLensOptions {
     QString faceMeshPath;
     // A Lens can carry the eye/eye-corner/mouth pieces at FaceMesh/face_mesh_patches.obj.
     QString facePatchesPath;
-    QString faceModel;     // dlib predictor; empty draws no face effects
+    QString faceModel;     // dlib predictor; empty draws no face effects unless maxineFaces
+    // Faces come from NVIDIA Maxine (maxineface.h), loaded by the caller: no dlib model needed.
+    bool maxineFaces = false;
     // New faces are searched for on a copy scaled down to this width (0 searches
     // the frame as it is). Landmarks are always read from the frame itself.
     int trackingWidth = 0;
