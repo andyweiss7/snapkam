@@ -1357,10 +1357,21 @@ ApplicationWindow {
             onTriggered: backend.forgetBroken(lensMenu.lens.id)
         }
         MenuItem {
+            text: qsTr("Choisir une image…")
+            onTriggered: { thumbnailDialog.lensId = lensMenu.lens.id; thumbnailDialog.open() }
+        }
+        MenuItem {
             text: qsTr("Refaire la vignette")
             enabled: lensMenu.lens && lensMenu.lens.path === backend.lensPath
             onTriggered: backend.takeThumbnail()
         }
+    }
+    FileDialog {
+        id: thumbnailDialog
+        property string lensId: ""
+        title: qsTr("Image pour la Lens #%1").arg(lensId)
+        nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)")]
+        onAccepted: backend.setThumbnailFrom(lensId, selectedFile)
     }
     Dialog {
         id: renameDialog

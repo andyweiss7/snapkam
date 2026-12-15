@@ -1507,7 +1507,9 @@ private:
             QString name = settings.value(id).toString().trimmed();
             if (name.isEmpty())
                 name = found.value(id);
-            const QString thumbnail = runtime.filePath("lens-thumbnails/" + id + ".jpg");
+            QString thumbnail = runtime.filePath("lens-thumbnails/" + id + ".jpg");
+            if (!QFile::exists(thumbnail))
+                thumbnail = snapIcon(folder, id);
             const QVariantMap entry{
                 {"id", id},
                 {"name", name.isEmpty() ? tr("Lens %1").arg(id) : name},
@@ -1683,6 +1685,50 @@ private:
         });
         process->start();
         limit->start(30000); // a Lens that takes longer than this hangs
+    }
+
+    // A picture Snap Camera itself may have kept for the Lens beside its cache (an icon named by
+    // the Lens's number in another folder of the cache). Empty when there is none.
+    QString snapIcon(const QDir &lensFolder, const QString &id) const
+    {
+        if (snapIconFolders.isEmpty() && !snapIconsLooked) {
+            snapIconsLooked = true;
+            QDir cache = lensFolder;
+            if (cache.cdUp())
+                for (const QString &name : cache.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+                    if (QDir::cleanPath(cache.filePath(name)) != QDir::cleanPath(lensFolder.path()))
+                        snapIconFolders << cache.filePath(name);
+        }
+        for (const QString &dir : std::as_const(snapIconFolders))
+            for (const char *ext : {".png", ".jpg", ".jpeg", ".webp"}) {
+                const QString file = QDir(dir).filePath(id + QLatin1String(ext));
+                if (QFile::exists(file))
+                    return file;
+                const QString inside = QDir(dir).filePath(id + "/icon" + QLatin1String(ext));
+                if (QFile::exists(inside))
+                    return inside;
+            }
+        return {};
+    }
+    mutable QStringList snapIconFolders;
+    mutable bool snapIconsLooked = false;
+
+    // A picture of one's own for a Lens: its middle square, made into the Lens's picture.
+    Q_INVOKABLE void setThumbnailFrom(const QString &id, const QUrl &file)
+    {
+        QImage picture(file.toLocalFile());
+        if (id.isEmpty() || picture.isNull()) {
+            setStatus(tr("Cette image ne peut pas être lue."));
+            return;
+        }
+        const int side = std::min(picture.width(), picture.height());
+        const QDir runtime(Paths::userRuntime());
+        runtime.mkpath("lens-thumbnails");
+        if (picture.copy((picture.width() - side) / 2, (picture.height() - side) / 2, side, side)
+                .scaled(256, 256, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                .convertToFormat(QImage::Format_RGB888)
+                .save(runtime.filePath("lens-thumbnails/" + id + ".jpg"), "JPG", 90))
+            readCatalog();
     }
 
     // A picture for the Lens being worn, from the picture going out: its middle square.
