@@ -20,7 +20,7 @@ namespace {
 std::atomic<bool> wantedFlag { false };
 std::atomic<bool> readyFlag { false };
 QMutex mutex;
-QString statusText = QStringLiteral("NVIDIA Maxine n'est pas chargé.");
+QString statusText = QStringLiteral("NVIDIA Maxine is not loaded.");
 
 } // namespace
 
@@ -39,7 +39,7 @@ QString status()
 bool start()
 {
     QMutexLocker lock(&mutex);
-    statusText = QStringLiteral("NVIDIA Maxine n'existe que sous Windows.");
+    statusText = QStringLiteral("NVIDIA Maxine only exists on Windows.");
     return false;
 }
 
@@ -137,7 +137,7 @@ QString errorText(NvCV_Status code)
         if (const char *text = engine.api.errorString(code))
             return QStringLiteral("%1 (%2)").arg(QString::fromLatin1(text)).arg(code);
     }
-    return QStringLiteral("erreur %1").arg(code);
+    return QStringLiteral("error %1").arg(code);
 }
 
 template <typename F>
@@ -219,7 +219,7 @@ bool makeHandle(unsigned width, unsigned height, const QString &modelDir, QStrin
     NvCV_Status err = api.create("LandmarkDetection", &engine.handle);
     if (err != NVCV_SUCCESS) {
         engine.handle = nullptr;
-        why = QStringLiteral("création du suivi : %1").arg(errorText(err));
+        why = QStringLiteral("creating the tracker: %1").arg(errorText(err));
         return false;
     }
     const QByteArray dir = QDir::toNativeSeparators(modelDir).toLocal8Bit();
@@ -233,7 +233,7 @@ bool makeHandle(unsigned width, unsigned height, const QString &modelDir, QStrin
     api.setU32(engine.handle, NVAR_CONFIG(Mode), 1); // the more accurate model; an RTX card has the time
     err = api.load(engine.handle);
     if (err != NVCV_SUCCESS) {
-        why = QStringLiteral("chargement du modèle%1 : %2")
+        why = QStringLiteral("loading the model%1: %2")
                   .arg(modelDir.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(QDir::toNativeSeparators(modelDir)))
                   .arg(errorText(err));
         api.destroy(engine.handle);
@@ -254,7 +254,7 @@ bool makeHandle(unsigned width, unsigned height, const QString &modelDir, QStrin
 
     err = api.imageAlloc(&engine.gpuImage, width, height, NVCV_BGR, NVCV_U8, NVCV_CHUNKY, NVCV_GPU, 1);
     if (err != NVCV_SUCCESS) {
-        why = QStringLiteral("mémoire de la carte graphique : %1").arg(errorText(err));
+        why = QStringLiteral("graphics card memory: %1").arg(errorText(err));
         dropHandle();
         return false;
     }
@@ -297,8 +297,8 @@ bool start()
     if (!folder.isEmpty())
         SetDllDirectoryW(nullptr);
     if (!engine.arLib) {
-        statusText = QStringLiteral("NVIDIA AR SDK introuvable (nvARPose.dll). Installe-le depuis le site NVIDIA Maxine, "
-                                    "ou donne son dossier dans la variable NV_AR_SDK_PATH.");
+        statusText = QStringLiteral("NVIDIA AR SDK not found (nvARPose.dll). Install it from the NVIDIA Maxine site, "
+                                    "or give its folder in the NV_AR_SDK_PATH variable.");
         fprintf(stderr, "maxine: %s\n", qPrintable(statusText));
         return false;
     }
@@ -319,13 +319,13 @@ bool start()
               take(image, ar, "NvCVImage_Transfer", api.imageTransfer);
     take(image, ar, "NvCV_GetErrorStringFromCode", api.errorString);
     if (!ok) {
-        statusText = QStringLiteral("NVIDIA AR SDK trop ancien ou incomplet (fonctions manquantes).");
+        statusText = QStringLiteral("NVIDIA AR SDK too old or incomplete (functions missing).");
         fprintf(stderr, "maxine: %s\n", qPrintable(statusText));
         return false;
     }
     NvCV_Status err = api.streamCreate(&engine.stream);
     if (err != NVCV_SUCCESS) {
-        statusText = QStringLiteral("CUDA indisponible : %1. Pilote NVIDIA à jour ?").arg(errorText(err));
+        statusText = QStringLiteral("CUDA unavailable: %1. Is the NVIDIA driver up to date?").arg(errorText(err));
         fprintf(stderr, "maxine: %s\n", qPrintable(statusText));
         return false;
     }
@@ -341,13 +341,13 @@ bool start()
         fprintf(stderr, "maxine: %s\n", qPrintable(why));
     }
     if (!loaded) {
-        statusText = QStringLiteral("NVIDIA Maxine n'a pas pu charger son modèle de visage : %1").arg(why);
+        statusText = QStringLiteral("NVIDIA Maxine could not load its face model: %1").arg(why);
         return false;
     }
-    statusText = QStringLiteral("NVIDIA Maxine actif sur la carte graphique (%1 points%2).")
+    statusText = QStringLiteral("NVIDIA Maxine on, on the graphics card (%1 points%2).")
                      .arg(engine.points)
                      .arg(lastModelDir.isEmpty() ? QString()
-                                                 : QStringLiteral(", modèles : %1").arg(QDir::toNativeSeparators(lastModelDir)));
+                                                 : QStringLiteral(", models: %1").arg(QDir::toNativeSeparators(lastModelDir)));
     fprintf(stderr, "maxine: %s\n", qPrintable(statusText));
     readyFlag = true;
     return true;
@@ -382,7 +382,7 @@ bool locate(const QImage &source, QList<Landmarks> &faces)
     if (!engine.handle || width != engine.width || height != engine.height) {
         QString why;
         if (!makeHandle(width, height, lastModelDir, why)) {
-            statusText = QStringLiteral("NVIDIA Maxine arrêté : %1").arg(why);
+            statusText = QStringLiteral("NVIDIA Maxine stopped: %1").arg(why);
             fprintf(stderr, "maxine: %s\n", qPrintable(statusText));
             readyFlag = false;
             return false;
@@ -398,7 +398,7 @@ bool locate(const QImage &source, QList<Landmarks> &faces)
     }
     if (err != NVCV_SUCCESS) {
         if (++engine.failures >= 30) {
-            statusText = QStringLiteral("NVIDIA Maxine arrêté après des erreurs : %1").arg(errorText(err));
+            statusText = QStringLiteral("NVIDIA Maxine stopped after errors: %1").arg(errorText(err));
             fprintf(stderr, "maxine: %s\n", qPrintable(statusText));
             readyFlag = false;
         }

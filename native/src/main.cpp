@@ -321,8 +321,8 @@ public:
         connect(&output, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
                 this, [this](int code, QProcess::ExitStatus exitStatus) {
             setStatus(code || exitStatus != QProcess::NormalExit
-                      ? tr("Caméra virtuelle arrêtée. Vérifie le périphérique et FFmpeg.")
-                      : tr("Caméra virtuelle arrêtée."));
+                      ? tr("Virtual camera stopped. Check the device and FFmpeg.")
+                      : tr("Virtual camera stopped."));
         });
 
         resourceFetch.setProcessChannelMode(QProcess::ForwardedErrorChannel);
@@ -408,7 +408,7 @@ public:
 
     QStringList sources() const
     {
-        QStringList names{tr("Mire de test")};
+        QStringList names{tr("Test pattern")};
         for (const auto &device : cameraInputs())
             names.append(device.description());
         return names;
@@ -775,7 +775,7 @@ public:
             const QString id = idForPath(crashed);
             if (!id.isEmpty()) {
                 markBroken(id, true);
-                setStatus(tr("La Lens #%1 a fait fermer ANDY Cam : elle est marquée « plante » et n’a pas été remise.").arg(id));
+                setStatus(tr("Lens #%1 made ANDY Cam close: it is marked “crashes” and was not put back on.").arg(id));
             }
             if (settings.value("lastLens").toString() == crashed)
                 return;
@@ -874,7 +874,7 @@ public:
             return;
         }
         importPending = true;
-        importStatus = tr("Chargement de la Lens…");
+        importStatus = tr("Loading the Lens…");
         emit importChanged();
         imported.setFuture(QtConcurrent::run(
             [url, page, size = renderer->frameSize(),
@@ -925,7 +925,7 @@ public:
         const auto inputs = cameraInputs();
         if (index == 0) {
             timer.start();
-            setStatus(tr("Mire de test"));
+            setStatus(tr("Test pattern"));
         } else if (index > 0 && index <= inputs.size()) {
             const auto device = inputs.at(index - 1);
             camera = new QCamera(device, this);
@@ -948,7 +948,7 @@ public:
                 camera->setCameraFormat(preferred);
             settings.setValue("camera/name", device.description());
             cameraFormatText = preferred.isNull() ? QString()
-                : tr("%1 × %2, %3 i/s, reçu de la caméra ; traité en %4 × %5")
+                : tr("%1 × %2, %3 fps from the camera; processed at %4 × %5")
                       .arg(preferred.resolution().width()).arg(preferred.resolution().height())
                       .arg(std::lround(preferred.maxFrameRate()))
                       .arg(renderer->frameSize().width()).arg(renderer->frameSize().height());
@@ -957,14 +957,14 @@ public:
                 setStatus(message);
             });
             capture.setCamera(camera);
-            setStatus(tr("Ouverture de %1…").arg(device.description()));
+            setStatus(tr("Opening %1…").arg(device.description()));
             connect(camera, &QCamera::activeChanged, this, [this](bool active) {
                 if (active)
-                    setStatus(tr("Caméra active"));
+                    setStatus(tr("Camera on"));
             });
             camera->start();
         } else {
-            setStatus(tr("Choisis une caméra."));
+            setStatus(tr("Choose a camera."));
         }
     }
 
@@ -1022,7 +1022,7 @@ public:
     {
         if (publishing()) {
             windowsOutput.stop();
-            setStatus(tr("Caméra virtuelle arrêtée."));
+            setStatus(tr("Virtual camera stopped."));
             emit publishingChanged();
             return;
         }
@@ -1030,7 +1030,7 @@ public:
         if (!windowsOutput.start(renderer->frameSize(), error))
             setStatus(error);
         else
-            setStatus(tr("Image envoyée à la caméra « ANDY Cam »"));
+            setStatus(tr("Picture sent to the “ANDY Cam” camera"));
         emit publishingChanged(); // on failure, puts the switch back
     }
 #else
@@ -1136,15 +1136,15 @@ public:
         oscPort = valid && port >= 0 && port <= 65535 ? quint16(port) : 9010;
         const QHostAddress host(oscHost);
         if (oscPort == 0) {
-            oscState = tr("OSC coupé (port 0).");
+            oscState = tr("OSC off (port 0).");
         } else if (host.isNull()) {
-            oscState = tr("OSC coupé : %1 n’est pas une adresse valable.").arg(oscHost);
+            oscState = tr("OSC off: %1 is not a valid address.").arg(oscHost);
         } else {
             QString error;
             if (osc.listen(host, oscPort, error))
-                oscState = tr("OSC actif sur %1:%2").arg(oscHost).arg(oscPort);
+                oscState = tr("OSC on at %1:%2").arg(oscHost).arg(oscPort);
             else
-                oscState = tr("OSC coupé : le port %1 est déjà pris (%2). L’ancien contrôleur Snap Camera tourne-t-il encore ?")
+                oscState = tr("OSC off: port %1 is already taken (%2). Is the old Snap Camera controller still running?")
                                .arg(oscPort).arg(error);
         }
         fprintf(stderr, "%s\n", qPrintable(oscState));
@@ -1290,7 +1290,7 @@ public:
     QString maxineStatus() const
     {
         if (!maxineEnabled())
-            return MaxineFace::ready() ? MaxineFace::status() : QStringLiteral("Désactivé : le visage est suivi par le processeur (il faut alors le modèle de visage, voir Lenses).");
+            return MaxineFace::ready() ? MaxineFace::status() : QStringLiteral("Off: the face is tracked by the CPU (this needs the face model, see Lenses).");
         return MaxineFace::status();
     }
     static QString appVersion() { return QStringLiteral("2.0"); }
@@ -1593,7 +1593,7 @@ private:
         if (checkingLenses())
             return;
         if (lastFrame.isNull()) {
-            checkStatusText = tr("Ouvre d’abord ta caméra (et mets-toi devant) : chaque Lens est essayée sur son image.");
+            checkStatusText = tr("Open your camera first (and sit in front of it): each Lens is tried on its picture.");
             emit checkChanged();
             return;
         }
@@ -1601,7 +1601,7 @@ private:
         runtime.mkpath("lens-check");
         checkFace = runtime.filePath("lens-check/face.png");
         if (!lastFrame.save(checkFace, "PNG")) {
-            checkStatusText = tr("Impossible d’écrire dans %1.").arg(runtime.filePath("lens-check"));
+            checkStatusText = tr("Cannot write to %1.").arg(runtime.filePath("lens-check"));
             emit checkChanged();
             return;
         }
@@ -1612,7 +1612,7 @@ private:
         checkDone = 0;
         checkFailed = 0;
         settings.remove("lensCheck/broken");
-        checkStatusText = tr("Vérification de %1 Lenses…").arg(checkTotal);
+        checkStatusText = tr("Checking %1 Lenses…").arg(checkTotal);
         emit checkChanged();
         for (int i = 0; i < 2; ++i)
             checkNext();
@@ -1628,9 +1628,9 @@ private:
         if (checkQueue.isEmpty()) {
             if (checkers.isEmpty()) {
                 checkStatusText = checkDone < checkTotal
-                                      ? tr("Vérification arrêtée (%1 sur %2).").arg(checkDone).arg(checkTotal)
-                                      : checkFailed == 0 ? tr("Les %1 Lenses marchent.").arg(checkTotal)
-                                                         : tr("%1 Lenses sur %2 plantent : marquées « ⚠ PLANTE ».").arg(checkFailed).arg(checkTotal);
+                                      ? tr("Check stopped (%1 of %2).").arg(checkDone).arg(checkTotal)
+                                      : checkFailed == 0 ? tr("All %1 Lenses work.").arg(checkTotal)
+                                                         : tr("%1 of %2 Lenses crash: marked “⚠ CRASHES”.").arg(checkFailed).arg(checkTotal);
                 readCatalog();
                 emit checkChanged();
             }
@@ -1679,7 +1679,7 @@ private:
             ++checkDone;
             if (checkDone % 10 == 0)
                 readCatalog(); // the new pictures show as the check goes
-            checkStatusText = tr("Vérification : %1 sur %2 · %3 qui plantent").arg(checkDone).arg(checkTotal).arg(checkFailed);
+            checkStatusText = tr("Checking: %1 of %2 · %3 crash").arg(checkDone).arg(checkTotal).arg(checkFailed);
             emit checkChanged();
             checkNext();
         });
@@ -1712,24 +1712,6 @@ private:
     }
     mutable QStringList snapIconFolders;
     mutable bool snapIconsLooked = false;
-
-    // A picture of one's own for a Lens: its middle square, made into the Lens's picture.
-    Q_INVOKABLE void setThumbnailFrom(const QString &id, const QUrl &file)
-    {
-        QImage picture(file.toLocalFile());
-        if (id.isEmpty() || picture.isNull()) {
-            setStatus(tr("Cette image ne peut pas être lue."));
-            return;
-        }
-        const int side = std::min(picture.width(), picture.height());
-        const QDir runtime(Paths::userRuntime());
-        runtime.mkpath("lens-thumbnails");
-        if (picture.copy((picture.width() - side) / 2, (picture.height() - side) / 2, side, side)
-                .scaled(256, 256, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-                .convertToFormat(QImage::Format_RGB888)
-                .save(runtime.filePath("lens-thumbnails/" + id + ".jpg"), "JPG", 90))
-            readCatalog();
-    }
 
     // A picture for the Lens being worn, from the picture going out: its middle square.
     Q_INVOKABLE void takeThumbnail()
@@ -2009,7 +1991,7 @@ private:
         }
         const QVariantMap lens = catalogLens(id);
         if (lens.isEmpty()) {
-            setStatus(tr("OSC : la Lens %1 n’est pas dans le cache.").arg(id));
+            setStatus(tr("OSC: Lens %1 is not in the cache.").arg(id));
             return;
         }
         if (QDir::cleanPath(lens.value("path").toString()) == QDir::cleanPath(activePath)) {
@@ -2055,7 +2037,7 @@ private:
             if (!parts.isEmpty() && parts.first().compare("name", Qt::CaseInsensitive) == 0) {
                 const QString id = lensIdByName(parts.size() > 1 ? parts.mid(1).join('/') : firstText);
                 if (id.isEmpty())
-                    setStatus(tr("OSC : aucune Lens ne s’appelle %1.").arg(parts.size() > 1 ? parts.mid(1).join('/') : firstText));
+                    setStatus(tr("OSC: no Lens is called %1.").arg(parts.size() > 1 ? parts.mid(1).join('/') : firstText));
                 else if (parts.size() == 1 || oscPressed(args))
                     oscWear(id, toggle);
                 return;
@@ -2081,7 +2063,7 @@ private:
         } else if (verb == "effect" && !parts.isEmpty()) {
             const QString id = effectIdFor(parts.first());
             if (id.isEmpty()) {
-                setStatus(tr("OSC : pas d’effet %1.").arg(parts.first()));
+                setStatus(tr("OSC: no effect %1.").arg(parts.first()));
                 return;
             }
             const QString what = parts.value(1).toLower();
@@ -3009,10 +2991,10 @@ int main(int argc, char **argv)
         app.setWindowIcon(QIcon(mark));
         tray = std::make_unique<QSystemTrayIcon>(QIcon(mark));
         trayMenu = std::make_unique<QMenu>();
-        QAction *showAction = trayMenu->addAction(QObject::tr("Afficher ANDY Cam"));
+        QAction *showAction = trayMenu->addAction(QObject::tr("Show ANDY Cam"));
         QAction *cameraAction = trayMenu->addAction(QString());
         trayMenu->addSeparator();
-        QAction *quitAction = trayMenu->addAction(QObject::tr("Quitter ANDY Cam"));
+        QAction *quitAction = trayMenu->addAction(QObject::tr("Quit ANDY Cam"));
         auto showWindow = [mainWindow] {
             mainWindow->showNormal();
             mainWindow->raise();
@@ -3020,10 +3002,10 @@ int main(int argc, char **argv)
         };
         QSystemTrayIcon *icon = tray.get();
         auto label = [cameraAction, &controller, icon] {
-            cameraAction->setText(controller.publishing() ? QObject::tr("Couper la caméra virtuelle")
-                                                          : QObject::tr("Activer la caméra virtuelle"));
-            icon->setToolTip(controller.publishing() ? QObject::tr("ANDY Cam · caméra virtuelle active")
-                                                     : QObject::tr("ANDY Cam · caméra virtuelle coupée"));
+            cameraAction->setText(controller.publishing() ? QObject::tr("Turn the virtual camera off")
+                                                          : QObject::tr("Turn the virtual camera on"));
+            icon->setToolTip(controller.publishing() ? QObject::tr("ANDY Cam · virtual camera on")
+                                                     : QObject::tr("ANDY Cam · virtual camera off"));
         };
         label();
         QObject::connect(&controller, &CameraController::publishingChanged, cameraAction, label);

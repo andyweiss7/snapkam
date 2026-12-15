@@ -56,7 +56,7 @@ ApplicationWindow {
             list = list.filter(lens => lens.name.toLowerCase().indexOf(query) >= 0 || lens.id.indexOf(query) >= 0)
         return list
     }
-    readonly property var wheres: [qsTr("Tout"), qsTr("Personne"), qsTr("Fond")]
+    readonly property var wheres: [qsTr("All"), qsTr("Person"), qsTr("Background")]
 
     function byIds(ids) {
         const known = {}
@@ -355,7 +355,7 @@ ApplicationWindow {
                 horizontalAlignment: Text.AlignHCenter
                 color: window.faint
                 font.pixelSize: 14
-                text: qsTr("Aperçu coupé pour économiser le processeur.\nOBS reçoit toujours l’image.")
+                text: qsTr("Preview off to save CPU.\nOBS still gets the picture.")
             }
             DragHandler {
                 target: null
@@ -443,8 +443,8 @@ ApplicationWindow {
                         spacing: 1
                         Label {
                             width: parent.width
-                            text: backend.importing ? qsTr("Chargement…")
-                                  : backend.lensName.length > 0 ? backend.lensName : qsTr("Aucune Lens")
+                            text: backend.importing ? qsTr("Loading…")
+                                  : backend.lensName.length > 0 ? backend.lensName : qsTr("No Lens")
                             font.pixelSize: 15
                             font.weight: Font.DemiBold
                             color: backend.lensName.length > 0 ? window.ink : window.quiet
@@ -454,7 +454,7 @@ ApplicationWindow {
                             width: parent.width
                             visible: text.length > 0
                             text: [window.currentLens ? "#" + window.currentLens.id : "",
-                                   backend.effectName.length > 0 ? qsTr("Effets : %1").arg(backend.effectName) : "",
+                                   backend.effectName.length > 0 ? qsTr("Effects: %1").arg(backend.effectName) : "",
                                    backend.lensLook].filter(t => t.length > 0).join("  ·  ")
                             font.pixelSize: 11
                             color: window.quiet
@@ -467,17 +467,17 @@ ApplicationWindow {
                         implicitWidth: 38
                         ToolTip.visible: hovered
                         ToolTip.delay: 400
-                        ToolTip.text: window.currentFavorite ? qsTr("Retirer des favoris") : qsTr("Ajouter aux favoris")
+                        ToolTip.text: window.currentFavorite ? qsTr("Remove from favorites") : qsTr("Add to favorites")
                         onClicked: backend.toggleFavorite(window.currentLens.id)
                     }
                     Button2 {
                         visible: window.currentLens !== undefined
                         primary: window.currentLens !== undefined && !window.currentLens.named
-                        text: window.currentLens !== undefined && !window.currentLens.named ? qsTr("✎ Donner un nom") : "✎"
+                        text: window.currentLens !== undefined && !window.currentLens.named ? qsTr("✎ Name it") : "✎"
                         implicitWidth: window.currentLens !== undefined && !window.currentLens.named ? implicitContentWidth + 28 : 38
                         ToolTip.visible: hovered
                         ToolTip.delay: 400
-                        ToolTip.text: qsTr("Renommer cette Lens")
+                        ToolTip.text: qsTr("Rename this Lens")
                         onClicked: window.askName(window.currentLens)
                     }
                     Button2 {
@@ -487,7 +487,7 @@ ApplicationWindow {
                     }
                     Button2 {
                         visible: backend.lensName.length > 0
-                        text: qsTr("Retirer")
+                        text: qsTr("Take off")
                         onClicked: backend.clearLens()
                     }
                 }
@@ -519,7 +519,7 @@ ApplicationWindow {
                             NumberAnimation { to: 1; duration: 700 }
                         }
                     }
-                    Label { text: qsTr("EN DIRECT · OBS"); font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 1; color: "white" }
+                    Label { text: qsTr("LIVE · OBS"); font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 1; color: "white" }
                 }
             }
 
@@ -564,8 +564,8 @@ ApplicationWindow {
                         onClicked: backend.toggleOutput()
                         ToolTip.visible: hovered
                         ToolTip.delay: 500
-                        ToolTip.text: backend.publishing ? qsTr("OBS reçoit l’image de la caméra « ANDY Cam ». Cliquer pour arrêter.")
-                                                         : qsTr("Envoyer l’image à la caméra virtuelle « ANDY Cam » (pour OBS)")
+                        ToolTip.text: backend.publishing ? qsTr("OBS is getting the “ANDY Cam” camera's picture. Click to stop.")
+                                                         : qsTr("Send the picture to the “ANDY Cam” virtual camera (for OBS)")
                         background: Rectangle {
                             radius: 10
                             color: backend.publishing ? (onAirButton.hovered ? "#b91c1c" : "#991b1b")
@@ -592,7 +592,7 @@ ApplicationWindow {
                                     }
                                 }
                                 Label {
-                                    text: backend.publishing ? qsTr("CAMÉRA VIRTUELLE ACTIVE") : qsTr("Démarrer la caméra virtuelle")
+                                    text: backend.publishing ? qsTr("VIRTUAL CAMERA ON") : qsTr("Start the virtual camera")
                                     font.pixelSize: 12
                                     font.weight: Font.Bold
                                     font.letterSpacing: backend.publishing ? 1 : 0
@@ -607,7 +607,7 @@ ApplicationWindow {
                         model: backend.sources
                         currentIndex: window.sourceIndex
                         onActivated: index => { window.sourceIndex = index; backend.selectSource(index) }
-                        Accessible.name: qsTr("Caméra")
+                        Accessible.name: qsTr("Camera")
                     }
                     Label {
                         Layout.fillWidth: true
@@ -626,13 +626,13 @@ ApplicationWindow {
                         radius: 12
                         color: "transparent"
                         border.width: 1
-                        border.color: backend.oscStatus.indexOf("OSC actif") === 0 ? Qt.alpha(window.good, 0.6) : window.line
+                        border.color: backend.oscStatus.indexOf("OSC on") === 0 ? Qt.alpha(window.good, 0.6) : window.line
                         Label {
                             id: oscText
                             anchors.centerIn: parent
-                            text: backend.oscStatus.indexOf("OSC actif") === 0 ? "OSC " + backend.oscStatus.split(":").pop() : qsTr("OSC coupé")
+                            text: backend.oscStatus.indexOf("OSC on") === 0 ? "OSC " + backend.oscStatus.split(":").pop() : qsTr("OSC off")
                             font.pixelSize: 11
-                            color: backend.oscStatus.indexOf("OSC actif") === 0 ? window.good : window.quiet
+                            color: backend.oscStatus.indexOf("OSC on") === 0 ? window.good : window.quiet
                         }
                         ToolTip.visible: oscHover.hovered
                         ToolTip.text: backend.oscStatus
@@ -673,8 +673,8 @@ ApplicationWindow {
                 anchors.topMargin: 8
                 width: parent.width
                 RailButton { text: qsTr("Lenses"); glyph: "◉"; selected: window.page === "lenses"; onClicked: window.page = "lenses" }
-                RailButton { text: qsTr("Effets"); glyph: "✦"; selected: window.page === "effects"; onClicked: window.page = "effects" }
-                RailButton { text: qsTr("Réglages"); glyph: "⚙"; selected: window.page === "settings"; onClicked: window.page = "settings" }
+                RailButton { text: qsTr("Effects"); glyph: "✦"; selected: window.page === "effects"; onClicked: window.page = "effects" }
+                RailButton { text: qsTr("Settings"); glyph: "⚙"; selected: window.page === "settings"; onClicked: window.page = "settings" }
             }
         }
 
@@ -708,7 +708,7 @@ ApplicationWindow {
                         Item { width: 10; height: 1 }
                         Label {
                             anchors.baseline: parent.children[0].baseline
-                            text: qsTr("%1 dans le cache Snap Camera").arg(backend.lenses.length)
+                            text: qsTr("%1 in the Snap Camera cache").arg(backend.lenses.length)
                             font.pixelSize: 12
                             color: window.quiet
                         }
@@ -716,18 +716,18 @@ ApplicationWindow {
                     TextField {
                         id: search
                         width: parent.width
-                        placeholderText: qsTr("Chercher un nom ou un numéro…")
+                        placeholderText: qsTr("Search a name or number…")
                         selectByMouse: true
                         Accessible.name: placeholderText
                         Keys.onEscapePressed: text = ""
                     }
                     Row {
                         spacing: 6
-                        Pill { text: qsTr("Toutes · %1").arg(backend.lenses.length); selected: window.shelf === "all"; onClicked: window.shelf = "all" }
-                        Pill { text: qsTr("★ Favoris · %1").arg(window.byIds(backend.favoriteIds).length); selected: window.shelf === "favorites"; onClicked: window.shelf = "favorites" }
+                        Pill { text: qsTr("All · %1").arg(backend.lenses.length); selected: window.shelf === "all"; onClicked: window.shelf = "all" }
+                        Pill { text: qsTr("★ Favorites · %1").arg(window.byIds(backend.favoriteIds).length); selected: window.shelf === "favorites"; onClicked: window.shelf = "favorites" }
                         Pill {
                             visible: backend.brokenIds.length > 0
-                            text: qsTr("⚠ Plantent · %1").arg(backend.brokenIds.length)
+                            text: qsTr("⚠ Crash · %1").arg(backend.brokenIds.length)
                             selected: window.shelf === "broken"
                             onClicked: window.shelf = "broken"
                         }
@@ -816,7 +816,7 @@ ApplicationWindow {
                                     spacing: 1
                                     Label {
                                         width: parent.width
-                                        text: tile.modelData.named ? tile.modelData.name : qsTr("Sans nom")
+                                        text: tile.modelData.named ? tile.modelData.name : qsTr("Unnamed")
                                         wrapMode: Text.Wrap
                                         maximumLineCount: 2
                                         elide: Text.ElideRight
@@ -854,7 +854,7 @@ ApplicationWindow {
                                 height: 18
                                 radius: 9
                                 color: "#e6b91c1c"
-                                Label { id: brokenLabel; anchors.centerIn: parent; text: qsTr("⚠ PLANTE"); font.pixelSize: 9; font.weight: Font.Bold; color: "white" }
+                                Label { id: brokenLabel; anchors.centerIn: parent; text: qsTr("⚠ CRASHES"); font.pixelSize: 9; font.weight: Font.Bold; color: "white" }
                             }
                             Rectangle {
                                 visible: tile.current
@@ -869,7 +869,7 @@ ApplicationWindow {
                                     GradientStop { position: 0; color: window.accent }
                                     GradientStop { position: 1; color: window.accent2 }
                                 }
-                                Label { id: onLabel; anchors.centerIn: parent; text: qsTr("● ACTIVE"); font.pixelSize: 9; font.weight: Font.Bold; color: "white" }
+                                Label { id: onLabel; anchors.centerIn: parent; text: qsTr("● ON"); font.pixelSize: 9; font.weight: Font.Bold; color: "white" }
                             }
                             // Outline last, over the picture.
                             Rectangle {
@@ -900,7 +900,7 @@ ApplicationWindow {
                         }
                         ToolTip.visible: tileMouse.containsMouse
                         ToolTip.delay: 700
-                        ToolTip.text: qsTr("%1\n#%2 · double-clic ou clic droit pour renommer").arg(tile.modelData.name).arg(tile.modelData.id)
+                        ToolTip.text: qsTr("%1\n#%2 · double-click or right-click to rename").arg(tile.modelData.name).arg(tile.modelData.id)
                     }
                 }
                 Column {
@@ -913,16 +913,16 @@ ApplicationWindow {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         color: window.quiet
-                        text: !backend.lensFolderFound ? qsTr("Le dossier des Lenses est introuvable :\n%1").arg(backend.lensFolder)
-                              : window.query.length > 0 ? qsTr("Aucune Lens ne correspond à « %1 ».").arg(search.text.trim())
-                              : window.shelf === "favorites" ? qsTr("Pas encore de favoris. Clic droit sur une Lens, ou ★ en haut.")
-                              : qsTr("Aucune Lens dans ce dossier.")
+                        text: !backend.lensFolderFound ? qsTr("The Lens folder cannot be found:\n%1").arg(backend.lensFolder)
+                              : window.query.length > 0 ? qsTr("No Lens matches “%1”.").arg(search.text.trim())
+                              : window.shelf === "favorites" ? qsTr("No favorites yet. Right-click a Lens, or ★ at the top.")
+                              : qsTr("No Lenses in this folder.")
                     }
                     Button2 {
                         visible: !backend.lensFolderFound
                         anchors.horizontalCenter: parent.horizontalCenter
                         primary: true
-                        text: qsTr("Choisir le dossier…")
+                        text: qsTr("Choose the folder…")
                         onClicked: folderDialog.open()
                     }
                 }
@@ -944,11 +944,11 @@ ApplicationWindow {
                     spacing: 10
                     Row {
                         width: parent.width
-                        Label { text: qsTr("Effets"); font.pixelSize: 22; font.weight: Font.Bold; color: window.ink }
+                        Label { text: qsTr("Effects"); font.pixelSize: 22; font.weight: Font.Bold; color: window.ink }
                         Item { width: 10; height: 1 }
                         Label {
                             anchors.baseline: parent.children[0].baseline
-                            text: qsTr("%1 sur %2 actifs").arg(backend.effectLayers.length).arg(backend.mostEffects)
+                            text: qsTr("%1 of %2 on").arg(backend.effectLayers.length).arg(backend.mostEffects)
                             font.pixelSize: 12
                             color: window.quiet
                         }
@@ -958,7 +958,7 @@ ApplicationWindow {
                         wrapMode: Text.Wrap
                         color: window.quiet
                         font.pixelSize: 12
-                        text: qsTr("Des filtres qui se posent par-dessus la Lens. Clic pour activer, clic à nouveau pour couper.")
+                        text: qsTr("Filters laid over the Lens. Click to turn on, click again to turn off.")
                     }
                     // The effects on, each with where it goes and how strong.
                     Repeater {
@@ -981,7 +981,7 @@ ApplicationWindow {
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
                                     implicitHeight: 24
-                                    text: qsTr("Couper")
+                                    text: qsTr("Off")
                                     onClicked: backend.toggleEffect(layerCard.modelData.id)
                                 }
                             }
@@ -1005,16 +1005,16 @@ ApplicationWindow {
                                 to: 1
                                 value: layerCard.modelData.amount
                                 onPressedChanged: if (!pressed) backend.setEffectAmount(layerCard.modelData.id, value)
-                                Accessible.name: qsTr("Intensité de %1").arg(layerCard.modelData.name)
+                                Accessible.name: qsTr("Strength of %1").arg(layerCard.modelData.name)
                             }
                         }
                     }
                     Button2 {
                         visible: backend.effectLayers.length > 1
-                        text: qsTr("Tout couper")
+                        text: qsTr("Turn all off")
                         onClicked: backend.clearEffects()
                     }
-                    SectionHead { text: qsTr("Tous les effets") }
+                    SectionHead { text: qsTr("All effects") }
                     Flow {
                         width: parent.width
                         spacing: 8
@@ -1032,7 +1032,7 @@ ApplicationWindow {
                         }
                     }
                     Button2 {
-                        text: qsTr("Ouvrir mon dossier d’effets")
+                        text: qsTr("Open my effects folder")
                         onClicked: backend.openEffectsFolder()
                     }
                 }
@@ -1052,9 +1052,9 @@ ApplicationWindow {
                     y: 16
                     width: settingsPage.width - 32
                     spacing: 10
-                    Label { text: qsTr("Réglages"); font.pixelSize: 22; font.weight: Font.Bold; color: window.ink }
+                    Label { text: qsTr("Settings"); font.pixelSize: 22; font.weight: Font.Bold; color: window.ink }
 
-                    SectionHead { text: qsTr("Caméra") }
+                    SectionHead { text: qsTr("Camera") }
                     Card {
                         Column {
                             width: parent.width
@@ -1076,23 +1076,23 @@ ApplicationWindow {
                             }
                         }
                         Toggle {
-                            text: qsTr("Miroir")
-                            detail: qsTr("Retourne l’image gauche-droite, dans l’aperçu et pour OBS.")
+                            text: qsTr("Mirror")
+                            detail: qsTr("Flips the picture left to right, in the preview and for OBS.")
                             checked: backend.mirror
                             onToggled: on => backend.mirror = on
                         }
                         Toggle {
-                            text: qsTr("Rouvrir cette caméra au démarrage")
+                            text: qsTr("Reopen this camera at startup")
                             checked: backend.autoCamera
                             onToggled: on => backend.autoCamera = on
                         }
                     }
 
-                    SectionHead { text: qsTr("Suivi du visage") }
+                    SectionHead { text: qsTr("Face tracking") }
                     Card {
                         Toggle {
-                            text: qsTr("NVIDIA Maxine (carte graphique RTX)")
-                            detail: qsTr("L’IA de NVIDIA suit le visage sur la carte graphique, sans charger le processeur. Utilise le « NVIDIA AR SDK » installé sur le PC ; aucun autre téléchargement.")
+                            text: qsTr("NVIDIA Maxine (RTX graphics card)")
+                            detail: qsTr("NVIDIA's AI follows your face on the graphics card, without loading the CPU. Uses the “NVIDIA AR SDK” installed on the PC; nothing else to download.")
                             checked: backend.maxineEnabled
                             onToggled: on => backend.maxineEnabled = on
                         }
@@ -1105,13 +1105,13 @@ ApplicationWindow {
                         }
                     }
 
-                    SectionHead { text: qsTr("Performance (processeur)") }
+                    SectionHead { text: qsTr("Performance (CPU)") }
                     Card {
                         Choice {
-                            text: qsTr("Résolution de travail")
+                            text: qsTr("Working resolution")
                             detail: backend.processingHeight !== backend.activeHeight
-                                    ? qsTr("Prise en compte au prochain démarrage.")
-                                    : qsTr("La Cam Link envoie du 1080p ; ANDY Cam le réduit à cette taille dès l’arrivée, en une seule passe. 720p est le bon compromis ; 540p soulage encore le processeur.")
+                                    ? qsTr("Takes effect at the next start.")
+                                    : qsTr("The Cam Link sends 1080p; ANDY Cam scales it to this size as it arrives, in a single pass. 720p is the sweet spot; 540p saves even more CPU.")
                             options: [{ label: "1080p", value: 1080 }, { label: "720p", value: 720 },
                                       { label: "540p", value: 540 }, { label: "360p", value: 360 }]
                             value: backend.processingHeight
@@ -1120,36 +1120,36 @@ ApplicationWindow {
                         Button2 {
                             visible: backend.processingHeight !== backend.activeHeight
                             primary: true
-                            text: qsTr("Redémarrer ANDY Cam maintenant")
+                            text: qsTr("Restart ANDY Cam now")
                             onClicked: backend.restartApp()
                         }
                         Choice {
-                            text: qsTr("Images par seconde (maximum)")
-                            detail: qsTr("Moins d’images = moins de calcul. 30 suffit pour une webcam de stream ; 20 ou 15 si le PC peine.")
-                            options: [{ label: qsTr("Caméra"), value: 0 }, { label: "30", value: 30 }, { label: "25", value: 25 },
+                            text: qsTr("Frames per second (maximum)")
+                            detail: qsTr("Fewer frames = less work. 30 is plenty for a stream webcam; 20 or 15 if the PC struggles.")
+                            options: [{ label: qsTr("Camera"), value: 0 }, { label: "30", value: 30 }, { label: "25", value: 25 },
                                       { label: "20", value: 20 }, { label: "15", value: 15 }]
                             value: backend.maxFps
                             onChosen: v => backend.maxFps = v
                         }
                         Toggle {
-                            text: qsTr("Aperçu dans la fenêtre")
-                            detail: qsTr("Coupé, ANDY Cam n’affiche plus l’image mais OBS la reçoit toujours. L’aperçu s’arrête aussi tout seul quand la fenêtre est réduite.")
+                            text: qsTr("Preview in the window")
+                            detail: qsTr("When off, ANDY Cam stops showing the picture but OBS still gets it. The preview also stops by itself when the window is minimized.")
                             checked: backend.previewEnabled
                             onToggled: on => backend.previewEnabled = on
                         }
                     }
 
-                    SectionHead { text: qsTr("Caméra virtuelle") }
+                    SectionHead { text: qsTr("Virtual camera") }
                     Card {
                         Toggle {
-                            text: qsTr("Démarrer automatiquement")
-                            detail: qsTr("Active la caméra « ANDY Cam » dès l’ouverture, pour qu’OBS la trouve toujours prête.")
+                            text: qsTr("Start automatically")
+                            detail: qsTr("Turns the “ANDY Cam” camera on at launch, so OBS always finds it ready.")
                             checked: backend.autoOutput
                             onToggled: on => backend.autoOutput = on
                         }
                         Button2 {
                             visible: !backend.windowsCamera
-                            text: qsTr("Choisir le périphérique…")
+                            text: qsTr("Choose the device…")
                             enabled: !backend.publishing
                             onClicked: deviceDialog.open()
                         }
@@ -1160,7 +1160,7 @@ ApplicationWindow {
                         Column {
                             width: parent.width
                             spacing: 4
-                            Label { text: qsTr("Dossier du cache Snap Camera"); color: window.ink; font.pixelSize: 13 }
+                            Label { text: qsTr("Snap Camera cache folder"); color: window.ink; font.pixelSize: 13 }
                             Label {
                                 width: parent.width
                                 wrapMode: Text.WrapAnywhere
@@ -1171,20 +1171,20 @@ ApplicationWindow {
                             Label {
                                 width: parent.width
                                 wrapMode: Text.Wrap
-                                text: backend.lensFolderFound ? qsTr("%1 Lenses trouvées. Les noms viennent du favorites.json du contrôleur Snap Camera ; renomme les autres avec un clic droit.").arg(backend.lenses.length)
-                                                              : qsTr("Dossier introuvable.")
+                                text: backend.lensFolderFound ? qsTr("%1 Lenses found. Names come from the Snap Camera controller's favorites.json; rename the others with a right-click.").arg(backend.lenses.length)
+                                                              : qsTr("Folder not found.")
                                 color: window.quiet
                                 font.pixelSize: 11
                             }
                         }
                         Row {
                             spacing: 8
-                            Button2 { text: qsTr("Changer…"); onClicked: folderDialog.open() }
-                            Button2 { text: qsTr("Actualiser"); onClicked: backend.rescanLenses() }
+                            Button2 { text: qsTr("Change…"); onClicked: folderDialog.open() }
+                            Button2 { text: qsTr("Refresh"); onClicked: backend.rescanLenses() }
                         }
                         Toggle {
-                            text: qsTr("Démarrer sans Lens")
-                            detail: qsTr("Sinon, la dernière Lens portée revient au lancement.")
+                            text: qsTr("Start without a Lens")
+                            detail: qsTr("Otherwise, the last Lens worn comes back at launch.")
                             checked: backend.startWithoutLens
                             onToggled: on => backend.startWithoutLens = on
                         }
@@ -1197,14 +1197,14 @@ ApplicationWindow {
                                 wrapMode: Text.Wrap
                                 color: window.ink
                                 font.pixelSize: 13
-                                text: qsTr("Vérifier toutes les Lenses")
+                                text: qsTr("Check all Lenses")
                             }
                             Label {
                                 width: parent.width
                                 wrapMode: Text.Wrap
                                 color: window.quiet
                                 font.pixelSize: 11
-                                text: qsTr("Chaque Lens est essayée à part, sur l’image de ta caméra (mets-toi devant). Celles qui plantent sont marquées « ⚠ PLANTE », et chaque Lens reçoit une vignette pour la reconnaître. Compte quelques minutes ; tu peux continuer à utiliser ANDY Cam.")
+                                text: qsTr("Each Lens is tried on its own, on your camera's picture (sit in front of it). The ones that crash are marked “⚠ CRASHES”, and every Lens gets a thumbnail so you can spot it. Takes a few minutes; you can keep using ANDY Cam.")
                             }
                             ProgressBar {
                                 width: parent.width
@@ -1221,7 +1221,7 @@ ApplicationWindow {
                             }
                             Button2 {
                                 primary: !backend.checkingLenses
-                                text: backend.checkingLenses ? qsTr("Arrêter") : qsTr("Lancer la vérification")
+                                text: backend.checkingLenses ? qsTr("Stop") : qsTr("Start the check")
                                 onClicked: backend.checkingLenses ? backend.stopLensCheck() : backend.startLensCheck()
                             }
                         }
@@ -1235,7 +1235,7 @@ ApplicationWindow {
                                 wrapMode: Text.Wrap
                                 color: window.warn
                                 font.pixelSize: 12
-                                text: qsTr("Les Lenses qui suivent le visage ont besoin du modèle de visage (téléchargement unique).")
+                                text: qsTr("Lenses that follow the face need the face model (one-time download).")
                             }
                             ProgressBar {
                                 width: parent.width
@@ -1253,19 +1253,19 @@ ApplicationWindow {
                             }
                             Button2 {
                                 primary: !backend.fetchingResources
-                                text: backend.fetchingResources ? qsTr("Arrêter") : qsTr("Télécharger")
+                                text: backend.fetchingResources ? qsTr("Stop") : qsTr("Download")
                                 onClicked: backend.fetchingResources ? backend.cancelLensResources() : backend.fetchLensResources()
                             }
                         }
                     }
 
-                    SectionHead { text: qsTr("Télécommande OSC") }
+                    SectionHead { text: qsTr("OSC remote control") }
                     Card {
                         Label {
                             width: parent.width
                             wrapMode: Text.Wrap
                             text: backend.oscStatus
-                            color: backend.oscStatus.indexOf("OSC actif") === 0 ? window.good : window.warn
+                            color: backend.oscStatus.indexOf("OSC on") === 0 ? window.good : window.warn
                             font.pixelSize: 12
                         }
                         Row {
@@ -1283,8 +1283,8 @@ ApplicationWindow {
                         }
                         Toggle {
                             id: oscRemoteToggle
-                            text: qsTr("Accepter les autres appareils du réseau")
-                            detail: qsTr("Pour piloter depuis un téléphone ou un autre PC. Sinon, seulement depuis ce PC.")
+                            text: qsTr("Accept other devices on the network")
+                            detail: qsTr("To control it from a phone or another PC. Otherwise, from this PC only.")
                             checked: backend.oscRemote
                             onToggled: on => checked = on
                         }
@@ -1292,33 +1292,33 @@ ApplicationWindow {
                             spacing: 8
                             Button2 {
                                 primary: true
-                                text: qsTr("Appliquer")
+                                text: qsTr("Apply")
                                 onClicked: backend.setOsc(oscPortBox.value, oscRemoteToggle.checked)
                             }
-                            Button2 { text: qsTr("Ouvrir favorites.json"); onClicked: backend.openFavoritesFolder() }
+                            Button2 { text: qsTr("Open favorites.json"); onClicked: backend.openFavoritesFolder() }
                         }
                         Label {
                             width: parent.width
                             wrapMode: Text.Wrap
                             color: window.quiet
                             font.pixelSize: 11
-                            text: qsTr("Mêmes adresses que ton contrôleur Snap Camera : /snapcam/favorite/<numéro>, /snapcam/lens, /snapcam/clear, /snapcam/random, /snapcam/next, /snapcam/previous. Port 0 = OSC coupé.")
+                            text: qsTr("Same addresses as your Snap Camera controller: /snapcam/favorite/<number>, /snapcam/lens, /snapcam/clear, /snapcam/random, /snapcam/next, /snapcam/previous. Port 0 = OSC off.")
                         }
                     }
 
-                    SectionHead { text: qsTr("Démarrage et fenêtre") }
+                    SectionHead { text: qsTr("Startup and window") }
                     Card {
                         Toggle {
-                            text: qsTr("Démarrer réduit")
-                            detail: backend.trayAvailable ? qsTr("ANDY Cam s’ouvre directement dans l’icône à côté de l’heure, caméra virtuelle prête.")
-                                                          : qsTr("La fenêtre s’ouvre réduite dans la barre des tâches.")
+                            text: qsTr("Start minimized")
+                            detail: backend.trayAvailable ? qsTr("ANDY Cam opens straight into the icon next to the clock, virtual camera ready.")
+                                                          : qsTr("The window opens minimized in the taskbar.")
                             checked: backend.startMinimized
                             onToggled: on => backend.startMinimized = on
                         }
                         Toggle {
                             visible: backend.trayAvailable
-                            text: qsTr("La croix réduit à côté de l’heure")
-                            detail: qsTr("Fermer la fenêtre la range dans l’icône près de l’horloge : la caméra virtuelle continue. Pour quitter vraiment : clic droit sur l’icône → Quitter.")
+                            text: qsTr("Close button minimizes to the clock")
+                            detail: qsTr("Closing the window puts it in the icon by the clock: the virtual camera keeps going. To really quit: right-click the icon → Quit.")
                             checked: backend.closeToTray
                             onToggled: on => backend.closeToTray = on
                         }
@@ -1339,72 +1339,61 @@ ApplicationWindow {
         id: lensMenu
         property var lens: null
         MenuItem {
-            text: lensMenu.lens && lensMenu.lens.path === backend.lensPath ? qsTr("Retirer") : qsTr("Porter")
+            text: lensMenu.lens && lensMenu.lens.path === backend.lensPath ? qsTr("Take off") : qsTr("Wear")
             onTriggered: window.wear(lensMenu.lens)
         }
         MenuItem {
-            text: lensMenu.lens && backend.favoriteIds.indexOf(lensMenu.lens.id) >= 0 ? qsTr("Retirer des favoris") : qsTr("Ajouter aux favoris")
+            text: lensMenu.lens && backend.favoriteIds.indexOf(lensMenu.lens.id) >= 0 ? qsTr("Remove from favorites") : qsTr("Add to favorites")
             onTriggered: backend.toggleFavorite(lensMenu.lens.id)
         }
         MenuItem {
-            text: qsTr("Renommer…")
+            text: qsTr("Rename…")
             onTriggered: window.askName(lensMenu.lens)
         }
         MenuItem {
             visible: lensMenu.lens !== null && backend.brokenIds.indexOf(lensMenu.lens.id) >= 0
             height: visible ? implicitHeight : 0
-            text: qsTr("Ne plus marquer « plante »")
+            text: qsTr("Unmark “crashes”")
             onTriggered: backend.forgetBroken(lensMenu.lens.id)
         }
         MenuItem {
-            text: qsTr("Choisir une image…")
-            onTriggered: { thumbnailDialog.lensId = lensMenu.lens.id; thumbnailDialog.open() }
-        }
-        MenuItem {
-            text: qsTr("Refaire la vignette")
+            text: qsTr("Retake the thumbnail")
             enabled: lensMenu.lens && lensMenu.lens.path === backend.lensPath
             onTriggered: backend.takeThumbnail()
         }
-    }
-    FileDialog {
-        id: thumbnailDialog
-        property string lensId: ""
-        title: qsTr("Image pour la Lens #%1").arg(lensId)
-        nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)")]
-        onAccepted: backend.setThumbnailFrom(lensId, selectedFile)
     }
     Dialog {
         id: renameDialog
         property var lens: null
         anchors.centerIn: parent
         modal: true
-        title: qsTr("Renommer la Lens #%1").arg(lens ? lens.id : "")
+        title: qsTr("Rename Lens #%1").arg(lens ? lens.id : "")
         standardButtons: Dialog.Ok | Dialog.Cancel
         onOpened: renameField.forceActiveFocus()
         onAccepted: backend.renameLens(lens.id, renameField.text)
         TextField {
             id: renameField
             width: 360
-            placeholderText: qsTr("Nom (vide = nom d’origine)")
+            placeholderText: qsTr("Name (empty = original name)")
             selectByMouse: true
             onAccepted: renameDialog.accept()
         }
     }
     FolderDialog {
         id: folderDialog
-        title: qsTr("Dossier cache\\lenses de Snap Camera")
+        title: qsTr("Snap Camera's cache\\lenses folder")
         onAccepted: backend.setLensFolder(selectedFolder)
     }
     FileDialog {
         id: photoDialog
-        title: qsTr("Choisir une photo pour cette Lens")
+        title: qsTr("Choose a photo for this Lens")
         nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.webp *.bmp)")]
         onAccepted: backend.chooseLensPhoto(selectedFile)
     }
     Dialog {
         id: deviceDialog
         anchors.centerIn: parent
-        title: qsTr("Périphérique de caméra virtuelle")
+        title: qsTr("Virtual camera device")
         modal: true
         standardButtons: Dialog.Close
         ColumnLayout {
@@ -1419,7 +1408,7 @@ ApplicationWindow {
             Label {
                 Layout.preferredWidth: 420
                 wrapMode: Text.Wrap
-                text: qsTr("Pour créer un périphérique pour ANDY Cam :")
+                text: qsTr("To create a device for ANDY Cam:")
             }
             TextArea {
                 Layout.preferredWidth: 420
