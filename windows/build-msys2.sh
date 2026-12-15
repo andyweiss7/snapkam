@@ -61,6 +61,7 @@ qt=(-I"$headers" -I"$headers/QtCore" -I"$headers/QtGui" -L"$(qt_dir QT_INSTALL_L
 check_flags=(-std=c++17 -O1 -Wall -Wextra -D_USE_MATH_DEFINES -Inative/src "${qt[@]}")
 g++ "${check_flags[@]}" native/tests/pipehelper_test.cpp native/src/pipehelper.cpp -lQt6Core -o "$build/tests/pipehelper-test.exe"
 g++ "${check_flags[@]}" -I"$headers/QtNetwork" native/tests/oscserver_test.cpp native/src/oscserver.cpp -lQt6Network -lQt6Core -o "$build/tests/oscserver-test.exe"
+g++ "${check_flags[@]}" -I"$headers/QtMultimedia" native/tests/cameraframe_test.cpp native/src/cameraframe.cpp -lQt6Multimedia -lQt6Gui -lQt6Core -o "$build/tests/cameraframe-test.exe"
 g++ "${check_flags[@]}" native/tests/platformpaths_test.cpp native/src/platformpaths.cpp -lQt6Core -o "$build/tests/platformpaths-test.exe"
 g++ "${check_flags[@]}" native/tests/resourcefetch_test.cpp native/src/resourcefetch.cpp -lQt6Core -o "$build/tests/resourcefetch-test.exe"
 g++ "${check_flags[@]}" native/tests/densefacemesh_test.cpp -lQt6Gui -lQt6Core -o "$build/tests/densefacemesh-test.exe"

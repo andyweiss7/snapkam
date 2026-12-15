@@ -3,546 +3,331 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Dialogs
-import QtQuick.Effects
 import QtQuick.Layouts
 import QtMultimedia
 
+// SnapKam: the picture on the left, a narrow rail of pages on the right edge of it, and the
+// page itself: the Lenses of Snap Camera's cache, the effects, and the settings.
 ApplicationWindow {
     id: window
     visible: true
     width: 1280
-    height: 780
-    minimumWidth: 760
-    minimumHeight: 480
-    title: backend.lensName.length > 0 ? qsTr("%1 · SnapKam").arg(backend.lensName) : qsTr("SnapKam")
-    Material.theme: window.dark ? Material.Dark : Material.Light
-    Material.accent: backend.accent
-    Material.background: window.raised
-    color: window.ground
+    height: 760
+    minimumWidth: 900
+    minimumHeight: 520
+    title: backend.lensName.length > 0 ? qsTr("%1 · SnapKam").arg(backend.lensName) : "SnapKam"
+    color: bg
+    Material.theme: Material.Dark
+    Material.accent: accent
+    Material.background: raised
+    Material.foreground: ink
     font.family: face.status === FontLoader.Ready ? face.name : "sans-serif"
     font.pixelSize: 13
 
     FontLoader { id: face; source: "qrc:/fonts/Bricolage.ttf" }
 
-    // ---- Colours ----
-    // The browser takes the desktop theme's background, text and accent colours; every other
-    // shade is a step between the first two. The picture's side is always dark.
-    function mix(a, b, t) {
-        const from = Qt.color(a), to = Qt.color(b)
-        return Qt.rgba(from.r + (to.r - from.r) * t, from.g + (to.g - from.g) * t, from.b + (to.b - from.b) * t, 1)
-    }
-    function light(c) {
-        const color = Qt.color(c)
-        return 0.299 * color.r + 0.587 * color.g + 0.114 * color.b
-    }
-    readonly property color ground: backend.ground
-    readonly property bool dark: light(ground) < 0.5
-    readonly property color ink: mix(dark ? "#ffffff" : "#0c0c0e", backend.tint, 0.1)
-    readonly property color panel: mix(ground, ink, 0.035)
-    readonly property color raised: mix(ground, ink, 0.09)
-    readonly property color line: mix(ground, ink, 0.15)
-    readonly property color quiet: mix(ground, ink, 0.58)
-    // Text that reads on the accent colour, whichever theme chose it.
-    readonly property color onAccent: light(backend.accent) > 0.6 ? "#111316" : "#ffffff"
-    readonly property color live: "#4ade80"
+    // ---- Colours: a dark control-room look ----
+    readonly property color bg: "#0b0c10"
+    readonly property color panel: "#121419"
+    readonly property color raised: "#1a1d24"
+    readonly property color hover: "#232733"
+    readonly property color line: "#2a2f3a"
+    readonly property color ink: "#eceef3"
+    readonly property color quiet: "#8a91a0"
+    readonly property color faint: "#5b6170"
+    readonly property color accent: "#a78bfa"
+    readonly property color onAir: "#ef4444"
+    readonly property color good: "#34d399"
+    readonly property color warn: "#fbbf24"
 
-    // ---- What the browser shows ----
-    // tab: "home" (favourites, recent, kinds, a few to try), "favorites" or "all".
-    // kind: under "all", one kind of Lens, or "" for every kind.
-    property string tab: "home"
-    property string kind: ""
-    property bool hidePartial: false
-    property bool browserShown: true
+    // ---- State ----
+    property string page: "lenses"          // lenses, effects, settings
+    property string shelf: "all"            // all, favorites, recent
     property int sourceIndex: 0
     readonly property string query: search.text.trim().toLowerCase()
-    readonly property var kinds: [
-        { key: "mask", label: qsTr("Masks") },
-        { key: "3d", label: qsTr("3D") },
-        { key: "warp", label: qsTr("Warps") },
-        { key: "eyes", label: qsTr("Eyes") },
-        { key: "overlay", label: qsTr("Overlays") },
-        { key: "filter", label: qsTr("Filters") }
-    ]
-    // The Lenses the user may be offered at all.
-    readonly property var offered: hidePartial ? backend.lenses.filter(lens => lens.complete) : backend.lenses
-    readonly property var kindCounts: {
-        const counts = {}
-        for (const lens of offered)
-            for (const tag of lens.tags)
-                counts[tag] = (counts[tag] || 0) + 1
-        return counts
-    }
-    // One Lens to stand for each kind on the home page, no Lens twice.
-    readonly property var kindFaces: {
-        const faces = {}, used = {}
-        for (const entry of kinds) {
-            const of = offered.filter(lens => lens.complete && lens.tags.indexOf(entry.key) >= 0 && !used[lens.id])
-            if (of.length > 0) {
-                const lens = of[Math.floor(of.length * 0.38)]
-                faces[entry.key] = lens.thumbnail
-                used[lens.id] = true
-            }
-        }
-        return faces
-    }
-    readonly property var favoriteLenses: byIds(backend.favoriteIds)
-    readonly property var recentLenses: byIds(backend.recentIds)
     readonly property var currentLens: backend.lenses.find(lens => lens.path === backend.lensPath)
     readonly property bool currentFavorite: currentLens !== undefined && backend.favoriteIds.indexOf(currentLens.id) >= 0
-    readonly property bool searching: query.length > 0 && tab !== "discover"
-    // Discover: Jaku's Lens archive, searched instead of the local catalog.
-    readonly property bool discovering: tab === "discover"
-    property bool discoverStarted: false
-    property var previewLens: null
-    property var removingLens: null
-    // True from the moment a drag begins until the next press, so a drag does not
-    // also count as a tap.
-    property bool touchMoved: false
-    // What the Discover test hooks asked for once the results are in.
-    property string pendingDiscoverAction: discoverAction
-    readonly property bool atHome: tab === "home" && !searching
-    readonly property bool atEffects: tab === "effects" && !searching
-    onTabChanged: if (tab === "discover" && !discoverStarted) {
-        discoverStarted = true
-        backend.discover.loadCategories()
-        backend.discover.top()
-    }
-    readonly property var wheres: [qsTr("Everything"), qsTr("Person"), qsTr("Background")]
     readonly property var shownLenses: {
-        if (searching)
-            return offered.filter(lens => (lens.name + " " + lens.creator).toLowerCase().indexOf(query) >= 0)
-        if (tab === "home" || tab === "effects")
-            return []
-        if (tab === "favorites")
-            return favoriteLenses
-        return kind.length > 0 ? offered.filter(lens => lens.tags.indexOf(kind) >= 0) : offered
+        let list = shelf === "favorites" ? byIds(backend.favoriteIds)
+                 : shelf === "recent" ? byIds(backend.recentIds)
+                 : backend.lenses
+        if (query.length > 0)
+            list = list.filter(lens => lens.name.toLowerCase().indexOf(query) >= 0 || lens.id.indexOf(query) >= 0)
+        return list
     }
-    property var picks: []
+    readonly property var wheres: [qsTr("Tout"), qsTr("Personne"), qsTr("Fond")]
 
-    // The catalog Lenses with these IDs, in the IDs' order.
     function byIds(ids) {
         const known = {}
         for (const lens of backend.lenses)
             known[lens.id] = lens
         return ids.map(id => known[id]).filter(lens => lens !== undefined)
     }
-    // A position in the picture, in the coordinates a Lens's touch events take.
-    function sendTouch(point, phase) {
-        const shown = preview.contentRect
-        if (shown.width <= 0 || shown.height <= 0)
-            return
-        backend.touchLens((point.x - shown.x) / shown.width, (point.y - shown.y) / shown.height, phase)
-    }
-
     function wear(lens) {
         if (lens.path === backend.lensPath)
             backend.clearLens()
         else
             backend.loadLens(lens.path, lens.name)
     }
-    function browse(kindKey) {
-        search.text = ""
-        kind = kindKey
-        tab = "all"
-    }
-    // A few Lenses to try: ones that draw completely, picked at random.
-    function shuffle() {
-        const pool = backend.lenses.filter(lens => lens.complete)
-        const chosen = []
-        while (chosen.length < 6 && pool.length > 0)
-            chosen.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
-        picks = chosen
-    }
     function surprise() {
-        const from = shownLenses.length > 0 ? shownLenses : backend.lenses
-        const pool = from.filter(lens => lens.complete && lens.path !== backend.lensPath)
+        const from = shownLenses.length > 1 ? shownLenses : backend.lenses
+        const pool = from.filter(lens => lens.path !== backend.lensPath)
         if (pool.length > 0) {
             const lens = pool[Math.floor(Math.random() * pool.length)]
             backend.loadLens(lens.path, lens.name)
         }
     }
+    function sendTouch(point, phase) {
+        const shown = preview.contentRect
+        if (shown.width > 0 && shown.height > 0)
+            backend.touchLens((point.x - shown.x) / shown.width, (point.y - shown.y) / shown.height, phase)
+    }
+    // A colour of its own for a Lens without a picture yet, from its id.
+    function hue(id) {
+        let h = 0
+        for (let i = 0; i < id.length; ++i)
+            h = (h * 31 + id.charCodeAt(i)) % 360
+        return h / 360
+    }
+    property bool touchMoved: false
+
+    onVisibilityChanged: backend.previewVisible = window.visibility !== Window.Minimized && window.visibility !== Window.Hidden
 
     Settings {
         category: "interface"
-        property alias hidePartial: window.hidePartial
-        property alias browserShown: window.browserShown
+        property alias page: window.page
+        property alias shelf: window.shelf
     }
 
-    // ---- Parts used more than once ----
-
-    // A picture with rounded corners: a frame in the surrounding colour covers the square ones.
-    component Thumb: Item {
-        id: thumb
-        property url source
-        property real radius: 12
-        property color surround: window.panel
-        property string initial: ""
-        Rectangle { anchors.fill: parent; radius: thumb.radius; color: window.raised }
-        Label {
-            anchors.centerIn: parent
-            text: thumb.initial
-            font.pixelSize: Math.round(thumb.height * 0.3)
-            font.weight: Font.Bold
-            color: window.ink
-            opacity: 0.18
-        }
-        Image {
-            anchors.fill: parent
-            source: thumb.source
-            asynchronous: true
-            fillMode: Image.PreserveAspectCrop
-            sourceSize.width: 256
-            sourceSize.height: 256
-            opacity: status === Image.Ready ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 160 } }
-        }
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: -6
-            radius: thumb.radius + 6
-            color: "transparent"
-            border.width: 6
-            border.color: thumb.surround
-        }
-    }
-
-    component Chip: AbstractButton {
-        id: chip
+    // ---- Small parts ----
+    component Pill: AbstractButton {
+        id: pill
         property bool selected: false
-        property string count: ""
-        implicitHeight: 28
-        implicitWidth: chipRow.implicitWidth + 22
+        property color tone: window.accent
         hoverEnabled: true
+        implicitHeight: 30
+        implicitWidth: pillText.implicitWidth + 26
         background: Rectangle {
             radius: height / 2
-            color: chip.selected ? Qt.alpha(Material.accent, 0.2) : chip.hovered ? window.raised : "transparent"
-            border.width: chip.visualFocus ? 2 : 1
-            border.color: chip.selected || chip.visualFocus ? Material.accent : window.line
-        }
-        contentItem: Item {
-            Row {
-                id: chipRow
-                anchors.centerIn: parent
-                spacing: 6
-                Label {
-                    id: chipName
-                    text: chip.text
-                    font.pixelSize: 12
-                    font.weight: chip.selected ? Font.DemiBold : Font.Normal
-                    color: window.ink
-                }
-                Label {
-                    visible: chip.count.length > 0
-                    text: chip.count
-                    font.pixelSize: 11
-                    anchors.baseline: chipName.baseline
-                    color: window.quiet
-                }
-            }
-        }
-    }
-
-    component LensTile: Item {
-        id: cell
-        required property var lens
-        property real side: 120
-        // Shown as the keyboard's place in a grid that moves through its tiles itself.
-        property bool marked: false
-        readonly property bool current: lens.path === backend.lensPath
-        readonly property bool favorite: backend.favoriteIds.indexOf(lens.id) >= 0
-        width: side
-        height: side + 30
-        Accessible.role: Accessible.Button
-        Accessible.name: lens.name
-        Keys.onReturnPressed: window.wear(lens)
-        Keys.onSpacePressed: window.wear(lens)
-
-        Item {
-            id: tile
-            x: 4
-            y: 4
-            width: cell.side - 8
-            height: width
-            scale: press.pressed ? 0.97 : 1
-            Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-
-            Thumb {
-                anchors.fill: parent
-                source: cell.lens.thumbnail
-                initial: cell.lens.name.charAt(0).toUpperCase()
-            }
-            Rectangle {
-                anchors.fill: parent
-                radius: 12
-                color: "transparent"
-                border.width: cell.current || cell.activeFocus || cell.marked ? 3 : 1
-                border.color: cell.current ? Material.accent
-                              : cell.activeFocus || cell.marked ? window.ink
-                              : hover.hovered ? Qt.alpha(window.ink, 0.5) : Qt.alpha(window.ink, 0.08)
-            }
-            // A Lens the engine draws only partly.
-            Rectangle {
-                visible: !cell.lens.complete
-                anchors.left: parent.left
-                anchors.bottom: parent.bottom
-                anchors.margins: 7
-                width: partLabel.implicitWidth + 12
-                height: 18
-                radius: 9
-                color: "#d9101114"
-                Label {
-                    id: partLabel
-                    anchors.centerIn: parent
-                    text: qsTr("partial")
-                    font.pixelSize: 10
-                    color: "#ffcf70"
-                }
-                HoverHandler { id: partHover }
-                ToolTip.visible: partHover.hovered
-                ToolTip.text: qsTr("The engine cannot draw every part of this Lens yet.")
-            }
-            Rectangle {
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.margins: 6
-                visible: hover.hovered || cell.current
-                width: 26
-                height: 26
-                radius: 13
-                color: removeHover.hovered ? "#f0101114" : "#a6101114"
-                Label {
-                    anchors.centerIn: parent
-                    text: "✕"
-                    font.pixelSize: 13
-                    color: "white"
-                }
-                HoverHandler { id: removeHover }
-                TapHandler { onTapped: { window.removingLens = cell.lens; removeLensDialog.open() } }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Remove from the library")
-            }
-            Rectangle {
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 6
-                visible: hover.hovered || cell.favorite
-                width: 26
-                height: 26
-                radius: 13
-                color: starHover.hovered ? "#f0101114" : "#a6101114"
-                Label {
-                    anchors.centerIn: parent
-                    text: cell.favorite ? "★" : "☆"
-                    font.pixelSize: 15
-                    color: cell.favorite ? Material.accent : "white"
-                }
-                HoverHandler { id: starHover }
-                TapHandler { onTapped: backend.toggleFavorite(cell.lens.id) }
-                Accessible.role: Accessible.Button
-                Accessible.name: cell.favorite ? qsTr("Remove from favorites") : qsTr("Add to favorites")
-            }
-            HoverHandler { id: hover }
-            TapHandler {
-                id: press
-                onTapped: window.wear(cell.lens)
-            }
-        }
-        Label {
-            anchors.top: tile.bottom
-            anchors.topMargin: 5
-            x: 6
-            width: parent.width - 12
-            text: cell.lens.name
-            elide: Text.ElideRight
-            font.pixelSize: 12
-            font.weight: cell.current ? Font.DemiBold : Font.Normal
-            color: cell.current ? Material.accent : window.ink
-            opacity: cell.current ? 1 : 0.86
-        }
-    }
-
-    // One effect to pick, as a tile in the Effects grid; its number is its place in the stack.
-    component EffectRow: AbstractButton {
-        id: row
-        required property var effect
-        // Its place in the stack, from 0; -1 when it is off.
-        readonly property int place: backend.effectLayers.findIndex(layer => layer.id === effect.id)
-        readonly property bool on: place >= 0
-        readonly property bool full: !on && backend.effectLayers.length >= backend.mostEffects
-        height: 36
-        hoverEnabled: true
-        opacity: full ? 0.45 : 1
-        onClicked: if (!full) backend.toggleEffect(effect.id)
-        ToolTip.visible: full && hovered
-        ToolTip.text: qsTr("%1 effects at most. Turn one off first.").arg(backend.mostEffects)
-        Accessible.name: effect.name
-        Accessible.checkable: true
-        Accessible.checked: on
-        background: Rectangle {
-            radius: 10
-            color: row.on ? Qt.alpha(Material.accent, 0.2) : row.hovered ? window.raised : "transparent"
-            border.width: row.visualFocus ? 2 : 1
-            border.color: row.on || row.visualFocus ? Material.accent : window.line
-        }
-        contentItem: RowLayout {
-            spacing: 6
-            Label {
-                Layout.leftMargin: 12
-                Layout.rightMargin: row.on ? 0 : 12
-                Layout.fillWidth: true
-                text: row.effect.name
-                elide: Text.ElideRight
-                font.pixelSize: 13
-                font.weight: row.on ? Font.DemiBold : Font.Normal
-                color: window.ink
-            }
-            Rectangle {
-                Layout.rightMargin: 8
-                visible: row.on
-                implicitWidth: 20
-                implicitHeight: 20
-                radius: 10
-                color: Material.accent
-                Label {
-                    anchors.centerIn: parent
-                    text: String(row.place + 1)
-                    font.pixelSize: 11
-                    font.weight: Font.DemiBold
-                    color: window.onAccent
-                }
-            }
-        }
-    }
-
-    component SectionTitle: RowLayout {
-        id: section
-        property alias text: title.text
-        property string action: ""
-        signal acted()
-        width: parent ? parent.width : 0
-        height: 34
-        spacing: 8
-        Label {
-            id: title
-            Layout.leftMargin: 4
-            Layout.alignment: Qt.AlignBottom
-            bottomPadding: 4
-            font.pixelSize: 16
-            font.weight: Font.DemiBold
-            font.variableAxes: { "wdth": 88 }
-            color: window.ink
-        }
-        Item { Layout.fillWidth: true }
-        AbstractButton {
-            id: link
-            visible: section.action.length > 0
-            Layout.alignment: Qt.AlignBottom
-            Layout.rightMargin: 4
-            hoverEnabled: true
-            onClicked: section.acted()
-            contentItem: Label {
-                text: section.action
-                bottomPadding: 5
-                font.pixelSize: 12
-                font.underline: link.visualFocus
-                color: link.hovered || link.visualFocus ? Material.accent : window.quiet
-            }
-        }
-    }
-
-    // A control that floats on the picture.
-    component StageButton: AbstractButton {
-        id: stageButton
-        property bool round: false
-        property color edge: "#26ffffff"
-        property color fill: "#8c000000"
-        implicitHeight: 36
-        implicitWidth: round ? 36 : stageLabel.implicitWidth + 28
-        hoverEnabled: true
-        font.pixelSize: 13
-        onHoveredChanged: stage.held += hovered ? 1 : -1
-        background: Rectangle {
-            radius: height / 2
-            color: stageButton.hovered || stageButton.down ? "#d9000000" : stageButton.fill
-            border.width: stageButton.visualFocus ? 2 : 1
-            border.color: stageButton.visualFocus ? "white" : stageButton.edge
+            color: pill.selected ? Qt.alpha(pill.tone, 0.18) : pill.hovered ? window.hover : "transparent"
+            border.width: 1
+            border.color: pill.selected ? pill.tone : window.line
         }
         contentItem: Label {
-            id: stageLabel
-            text: stageButton.text
-            font: stageButton.font
-            color: "white"
+            id: pillText
+            text: pill.text
+            font.pixelSize: 12
+            font.weight: pill.selected ? Font.DemiBold : Font.Normal
+            color: pill.selected ? window.ink : window.quiet
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
     }
+    component Button2: AbstractButton {
+        id: btn
+        property bool primary: false
+        property color tone: window.accent
+        hoverEnabled: true
+        implicitHeight: 34
+        implicitWidth: btnText.implicitWidth + 28
+        opacity: enabled ? 1 : 0.45
+        background: Rectangle {
+            radius: 8
+            color: btn.primary ? (btn.hovered ? Qt.lighter(btn.tone, 1.1) : btn.tone) : btn.hovered ? window.hover : window.raised
+            border.width: btn.primary ? 0 : 1
+            border.color: window.line
+        }
+        contentItem: Label {
+            id: btnText
+            text: btn.text
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
+            color: btn.primary ? "#14101f" : window.ink
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+    }
+    component SectionHead: Label {
+        font.pixelSize: 11
+        font.weight: Font.Bold
+        font.letterSpacing: 1.4
+        font.capitalization: Font.AllUppercase
+        color: window.faint
+        topPadding: 14
+        bottomPadding: 2
+    }
+    component Card: Rectangle {
+        default property alias content: cardColumn.data
+        property alias spacing: cardColumn.spacing
+        width: parent ? parent.width : 300
+        implicitHeight: cardColumn.implicitHeight + 28
+        radius: 12
+        color: window.raised
+        border.width: 1
+        border.color: window.line
+        Column {
+            id: cardColumn
+            x: 14
+            y: 14
+            width: parent.width - 28
+            spacing: 12
+        }
+    }
+    // A setting that is on or off: its name, a line saying what it does, and the switch.
+    component Toggle: Item {
+        id: toggle
+        property alias text: toggleName.text
+        property alias detail: toggleDetail.text
+        property bool checked: false
+        signal toggled(bool on)
+        width: parent ? parent.width : 300
+        implicitHeight: Math.max(toggleText.implicitHeight, 26)
+        Column {
+            id: toggleText
+            anchors.left: parent.left
+            anchors.right: knob.left
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+            Label { id: toggleName; width: parent.width; color: window.ink; font.pixelSize: 13; wrapMode: Text.Wrap }
+            Label {
+                id: toggleDetail
+                visible: text.length > 0
+                width: parent.width
+                color: window.quiet
+                font.pixelSize: 11
+                wrapMode: Text.Wrap
+            }
+        }
+        Rectangle {
+            id: knob
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: 40
+            height: 22
+            radius: 11
+            color: toggle.checked ? window.accent : window.line
+            Behavior on color { ColorAnimation { duration: 120 } }
+            Rectangle {
+                width: 16
+                height: 16
+                radius: 8
+                y: 3
+                x: toggle.checked ? parent.width - width - 3 : 3
+                color: toggle.checked ? "#14101f" : window.ink
+                Behavior on x { NumberAnimation { duration: 120 } }
+            }
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: toggle.toggled(!toggle.checked)
+        }
+    }
+    // A choice among a few values, shown as pills on one row.
+    component Choice: Column {
+        id: choice
+        property alias text: choiceName.text
+        property alias detail: choiceDetail.text
+        property var options: []        // [{ label, value }]
+        property var value
+        signal chosen(var value)
+        width: parent ? parent.width : 300
+        spacing: 6
+        Label { id: choiceName; color: window.ink; font.pixelSize: 13 }
+        Flow {
+            width: parent.width
+            spacing: 6
+            Repeater {
+                model: choice.options
+                Pill {
+                    required property var modelData
+                    text: modelData.label
+                    selected: modelData.value === choice.value
+                    onClicked: choice.chosen(modelData.value)
+                }
+            }
+        }
+        Label {
+            id: choiceDetail
+            visible: text.length > 0
+            width: parent.width
+            color: window.quiet
+            font.pixelSize: 11
+            wrapMode: Text.Wrap
+        }
+    }
+    component RailButton: AbstractButton {
+        id: rail
+        property string glyph
+        property bool selected: false
+        hoverEnabled: true
+        implicitWidth: 72
+        implicitHeight: 64
+        background: Item {
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 6
+                radius: 12
+                color: rail.selected ? Qt.alpha(window.accent, 0.16) : rail.hovered ? window.hover : "transparent"
+            }
+            Rectangle {
+                visible: rail.selected
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: 3
+                height: 26
+                radius: 2
+                color: window.accent
+            }
+        }
+        contentItem: Column {
+            spacing: 3
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: rail.glyph
+                font.pixelSize: 20
+                color: rail.selected ? window.accent : window.quiet
+            }
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: rail.text
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
+                color: rail.selected ? window.ink : window.quiet
+            }
+        }
+    }
 
+    // =====================================================================
     RowLayout {
         anchors.fill: parent
         spacing: 0
 
         // ---- The picture ----
-        // It fills its side of the window; the space the picture leaves takes the picture's own
-        // colours, blurred. Controls float on it and step back when the pointer rests.
         Rectangle {
             id: stage
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: "black"
+            color: "#000000"
             clip: true
 
-            property bool awake: true
-            // How many of the floating controls the pointer is on.
-            property int held: 0
-            readonly property bool shown: awake || held > 0 || settingsMenu.visible || sourceMenu.visible || backend.importing
-            function wake(time) {
-                awake = true
-                doze.interval = time || 2800
-                doze.restart()
-            }
-            Timer { id: doze; interval: 6000; running: true; onTriggered: stage.awake = false }
-            HoverHandler {
-                onPointChanged: stage.wake()
-                onHoveredChanged: if (!hovered) stage.wake(900)
-            }
-            Connections {
-                target: backend
-                function onLensChanged() { stage.wake(4500) }
-                function onImportChanged() { stage.wake(4500) }
-                function onStatusChanged() { stage.wake(4500) }
-                function onEffectChanged() { stage.wake(4500) }
-                function onEffectStatusChanged() { stage.wake(8000) }
-            }
-
-            ShaderEffectSource {
-                id: glow
-                anchors.fill: parent
-                visible: false
-                sourceItem: preview
-                sourceRect: preview.contentRect.width > 0 ? preview.contentRect : Qt.rect(0, 0, preview.width, preview.height)
-                textureSize: Qt.size(96, 54)
-                smooth: true
-            }
-            MultiEffect {
-                anchors.fill: parent
-                anchors.margins: -40
-                source: glow
-                blurEnabled: true
-                blur: 1
-                blurMax: 64
-                brightness: -0.28
-                saturation: 0.25
-            }
             VideoOutput {
                 id: preview
                 anchors.fill: parent
+                anchors.topMargin: 56
+                anchors.bottomMargin: 64
                 fillMode: VideoOutput.PreserveAspectFit
             }
-            // A drag is a raw touch (TouchStart, TouchMove, TouchEnd); a click
-            // without a drag stays a tap, with the script's TapEvent.
+            Label {
+                anchors.centerIn: preview
+                visible: !backend.previewEnabled
+                horizontalAlignment: Text.AlignHCenter
+                color: window.faint
+                font.pixelSize: 14
+                text: qsTr("Aperçu coupé pour économiser le processeur.\nOBS reçoit toujours l’image.")
+            }
             DragHandler {
-                id: lensTouch
-                // Report the pointer only: no target means the stage itself is not dragged.
                 target: null
                 onActiveChanged: {
                     if (active) {
@@ -565,1491 +350,842 @@ ApplicationWindow {
                                         (eventPoint.position.y - shown.y) / shown.height)
                     if (backend.lensLook.length > 0)
                         backend.nextLensLook()
-                    stage.wake()
                 }
             }
 
-            // Shade behind the floating controls, so they read on any picture.
+            // Top bar: the Lens on, and what can be done with it.
             Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                height: 110
-                opacity: stage.shown ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 260 } }
-                gradient: Gradient {
-                    GradientStop { position: 0; color: "#a6000000" }
-                    GradientStop { position: 1; color: "#00000000" }
-                }
-            }
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: Math.min(parent.height * 0.5, nameplate.height + 110)
-                opacity: stage.shown ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 260 } }
-                gradient: Gradient {
-                    GradientStop { position: 0; color: "#00000000" }
-                    GradientStop { position: 1; color: "#c7000000" }
-                }
-            }
-
-            // Seen while the controls are away: other apps are getting this picture.
-            Rectangle {
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 16
-                visible: opacity > 0
-                opacity: backend.publishing && !stage.shown ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 260 } }
-                width: 14
-                height: 14
-                radius: 7
-                color: "#8c000000"
-                Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: window.live }
-            }
-
-            RowLayout {
                 id: topBar
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 16
-                spacing: 8
-                visible: opacity > 0
-                opacity: stage.shown ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 260 } }
-
-                Label {
-                    visible: stage.width >= 620
-                    text: "SnapKam"
-                    font.pixelSize: 19
-                    font.weight: Font.ExtraBold
-                    font.variableAxes: { "wdth": 78 }
-                    color: "white"
-                    rightPadding: 8
-                }
-                StageButton {
-                    id: sourceButton
-                    Layout.maximumWidth: 260
-                    Layout.minimumWidth: 80
-                    Layout.fillWidth: implicitWidth > 260
-                    text: (backend.sources[window.sourceIndex] || qsTr("Camera")) + "  ▾"
-                    contentItem: Label {
-                        text: sourceButton.text
-                        font: sourceButton.font
-                        color: "white"
-                        elide: Text.ElideMiddle
-                        leftPadding: 14
-                        rightPadding: 14
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    onClicked: sourceMenu.open()
-                    Accessible.name: qsTr("Camera source")
-                    Menu {
-                        id: sourceMenu
-                        y: parent.height + 6
-                        Repeater {
-                            model: backend.sources
-                            MenuItem {
-                                required property string modelData
-                                required property int index
-                                text: modelData
-                                checkable: true
-                                checked: index === window.sourceIndex
-                                onTriggered: { window.sourceIndex = index; backend.selectSource(index) }
-                            }
-                        }
-                    }
-                }
-                Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
-                // The virtual camera: one button that says what is happening.
-                StageButton {
-                    id: outputButton
-                    implicitWidth: outputRow.implicitWidth + 30
-                    onClicked: backend.toggleOutput()
-                    fill: backend.publishing ? "#cc0f2a1c" : "#8c000000"
-                    edge: backend.publishing ? "#3fbf78" : "#26ffffff"
-                    Accessible.name: backend.publishing ? qsTr("Stop virtual camera") : qsTr("Start virtual camera")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: backend.windowsCamera
-                                  ? (backend.outputDevice.length === 0 ? qsTr("The SnapKam camera is not installed. Reinstall SnapKam.")
-                                     : backend.publishing ? qsTr("Other apps see this picture as the “SnapKam” camera. Click to stop.")
-                                     : qsTr("Send the picture to the “SnapKam” camera for other apps to use"))
-                                  : backend.outputDevice.length === 0 ? qsTr("No virtual camera device found. Choose one under “Virtual camera device” in the menu.")
-                                  : backend.publishing ? qsTr("Other apps see this picture on %1. Click to stop.").arg(backend.outputDevice)
-                                  : qsTr("Send the picture to %1 for other apps to use").arg(backend.outputDevice)
-                    contentItem: Item {
-                        Row {
-                            id: outputRow
-                            anchors.centerIn: parent
-                            spacing: 8
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 9
-                                height: 9
-                                radius: 5
-                                color: backend.publishing ? window.live : "#8a8f98"
-                            }
-                            Label {
-                                text: backend.publishing ? (stage.width >= 560 ? qsTr("Virtual camera on") : qsTr("On"))
-                                                         : (stage.width >= 560 ? qsTr("Start virtual camera") : qsTr("Start"))
-                                font.pixelSize: 13
-                                color: backend.publishing ? "#c9f7dc" : "white"
-                            }
-                        }
-                    }
-                }
-                StageButton {
-                    round: true
-                    text: "⋮"
-                    font.pixelSize: 18
-                    onClicked: settingsMenu.open()
-                    Accessible.name: qsTr("More")
-                    Menu {
-                        id: settingsMenu
-                        y: parent.height + 6
-                        MenuItem { text: qsTr("Import Lens file…"); enabled: !backend.importing; onTriggered: lensDialog.open() }
-                        MenuItem { text: qsTr("Choose photo…"); visible: backend.lensNeedsPhoto; enabled: !backend.importing; onTriggered: photoDialog.open() }
-                        MenuItem { text: qsTr("Import from Snapchat link…"); enabled: !backend.importing; onTriggered: linkDialog.open() }
-                        MenuItem { text: qsTr("Import Snap Camera favorites…"); enabled: !backend.importing; onTriggered: snapFavoritesDialog.open() }
-                        MenuItem {
-                            text: qsTr("Remove Lens…")
-                            enabled: window.currentLens !== undefined && !backend.importing
-                            onTriggered: { window.removingLens = window.currentLens; removeLensDialog.open() }
-                        }
-                        MenuSeparator {}
-                        MenuItem {
-                            text: qsTr("Hide Lenses that draw only partly")
-                            checkable: true
-                            checked: window.hidePartial
-                            onTriggered: window.hidePartial = checked
-                        }
-                        MenuItem {
-                            text: qsTr("Start without a Lens")
-                            checkable: true
-                            checked: backend.startWithoutLens
-                            onTriggered: backend.startWithoutLens = checked
-                        }
-                        MenuSeparator {}
-                        // OSC remote control: where it listens, and the favorites list senders read.
-                        MenuItem { text: backend.oscStatus; enabled: false }
-                        MenuItem { text: qsTr("Open the OSC favorites file"); onTriggered: backend.openFavoritesFolder() }
-                        // On Windows there is one camera, the installer's: nothing to choose.
-                        MenuItem {
-                            text: qsTr("Virtual camera device…")
-                            visible: !backend.windowsCamera
-                            height: visible ? implicitHeight : 0
-                            enabled: !backend.publishing
-                            onTriggered: deviceDialog.open()
-                        }
-                    }
-                }
-                StageButton {
-                    round: true
-                    text: window.browserShown ? "⟩" : "⟨"
-                    font.pixelSize: 16
-                    onClicked: window.browserShown = !window.browserShown
-                    Accessible.name: window.browserShown ? qsTr("Hide the Lens browser") : qsTr("Show the Lens browser")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: window.browserShown ? qsTr("Hide the Lens browser (Ctrl+B)") : qsTr("Show the Lens browser (Ctrl+B)")
-                }
-            }
-
-            // What is being worn, said large, and the ways out of it.
-            RowLayout {
-                id: nameplate
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.margins: 22
-                anchors.bottomMargin: 18
-                spacing: 10
-                visible: opacity > 0
-                opacity: stage.shown ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 260 } }
-
-                readonly property bool wearing: backend.lensName.length > 0
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignBottom
-                    spacing: 1
+                height: 56
+                color: window.bg
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: window.line }
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 18
+                    anchors.rightMargin: 12
+                    spacing: 10
                     Label {
-                        Layout.fillWidth: true
-                        text: backend.importing ? qsTr("Loading…")
-                              : nameplate.wearing ? backend.lensName
-                              : backend.effectName.length > 0 ? backend.effectName : qsTr("No Lens on")
-                        font.pixelSize: stage.width >= 620 ? 34 : 26
-                        font.weight: Font.Bold
-                        font.variableAxes: { "wdth": 82, "opsz": 36 }
-                        font.letterSpacing: -0.4
-                        color: "white"
-                        opacity: nameplate.wearing || backend.importing || backend.effectName.length > 0 ? 1 : 0.75
-                        elide: Text.ElideRight
-                        style: Text.Raised
-                        styleColor: "#66000000"
+                        text: "SNAPKAM"
+                        font.pixelSize: 15
+                        font.weight: Font.ExtraBold
+                        font.letterSpacing: 2
+                        color: window.ink
                     }
-                    Label {
+                    Rectangle { width: 1; height: 22; color: window.line }
+                    Column {
                         Layout.fillWidth: true
-                        visible: text.length > 0
-                        text: backend.importing ? ""
-                              : !nameplate.wearing && backend.effectName.length > 0 ? qsTr("Click the picture to give the effects a new roll.")
-                              : !nameplate.wearing ? (window.browserShown ? qsTr("Pick one from the browser, or press Ctrl+R for a surprise.")
-                                                                          : qsTr("Press Ctrl+B to open the browser, or Ctrl+R for a surprise."))
-                              : backend.lensCreator.length > 0 ? qsTr("by %1").arg(backend.lensCreator) : ""
-                        font.pixelSize: 13
-                        color: "#d9ffffff"
-                        elide: Text.ElideRight
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 6
-                        visible: nameplate.wearing && !backend.importing
-                        text: backend.lensLook.length > 0 ? qsTr("Click the picture to change look. Now: %1").arg(backend.lensLook)
-                                                          : qsTr("Click the picture: some Lenses react to a tap.")
-                        font.pixelSize: 12
-                        color: "#a6ffffff"
-                        elide: Text.ElideRight
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        visible: nameplate.wearing && backend.effectName.length > 0
-                        text: qsTr("With %1.").arg(backend.effectName)
-                        font.pixelSize: 12
-                        color: "#a6ffffff"
-                        elide: Text.ElideRight
-                    }
-                    Repeater {
-                        model: [backend.effectStatus, backend.importStatus, backend.status, backend.faceStatus].filter(value => value.length > 0)
+                        spacing: 1
                         Label {
-                            required property string modelData
-                            Layout.fillWidth: true
-                            text: modelData
-                            font.pixelSize: 12
-                            color: "#a6ffffff"
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 2
+                            width: parent.width
+                            text: backend.importing ? qsTr("Chargement…")
+                                  : backend.lensName.length > 0 ? backend.lensName : qsTr("Aucune Lens")
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
+                            color: backend.lensName.length > 0 ? window.ink : window.quiet
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            width: parent.width
+                            visible: text.length > 0
+                            text: [window.currentLens ? "#" + window.currentLens.id : "",
+                                   backend.effectName.length > 0 ? qsTr("Effets : %1").arg(backend.effectName) : "",
+                                   backend.lensLook].filter(t => t.length > 0).join("  ·  ")
+                            font.pixelSize: 11
+                            color: window.quiet
                             elide: Text.ElideRight
                         }
                     }
-                    // Controls that only the CPU renderer has.
-                    RowLayout {
-                        visible: !backend.gpuEngine
-                        Layout.fillWidth: true
-                        Layout.maximumWidth: 520
-                        spacing: 10
-                        Label { text: qsTr("Retouch"); color: "white"; font.pixelSize: 12 }
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 0
-                            to: 1
-                            value: backend.retouchIntensity
-                            onMoved: backend.retouchIntensity = value
-                            Accessible.name: qsTr("Retouch intensity")
-                        }
-                        Label { visible: backend.hasColorLut; text: qsTr("Color grade"); color: "white"; font.pixelSize: 12 }
-                        Slider {
-                            visible: backend.hasColorLut
-                            Layout.fillWidth: true
-                            from: 0
-                            to: 1
-                            value: 1
-                            onMoved: backend.colorIntensity = value
-                            Accessible.name: qsTr("Color grade intensity")
-                        }
+                    Button2 {
+                        visible: window.currentLens !== undefined
+                        text: window.currentFavorite ? "★" : "☆"
+                        implicitWidth: 38
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                        ToolTip.text: window.currentFavorite ? qsTr("Retirer des favoris") : qsTr("Ajouter aux favoris")
+                        onClicked: backend.toggleFavorite(window.currentLens.id)
                     }
-                }
-                BusyIndicator {
-                    Layout.alignment: Qt.AlignBottom
-                    visible: backend.importing
-                    running: visible
-                    implicitWidth: 36
-                    implicitHeight: 36
-                }
-                StageButton {
-                    Layout.alignment: Qt.AlignBottom
-                    visible: nameplate.wearing && !backend.importing && window.currentLens !== undefined
-                    round: true
-                    text: window.currentFavorite ? "★" : "☆"
-                    font.pixelSize: 17
-                    contentItem: Label {
-                        text: parent.text
-                        font: parent.font
-                        color: window.currentFavorite ? Material.accent : "white"
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                    Button2 {
+                        visible: backend.lensNeedsPhoto
+                        text: qsTr("Photo…")
+                        onClicked: photoDialog.open()
                     }
-                    onClicked: backend.toggleFavorite(window.currentLens.id)
-                    Accessible.name: window.currentFavorite ? qsTr("Remove from favorites") : qsTr("Add to favorites")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: Accessible.name
-                }
-                StageButton {
-                    Layout.alignment: Qt.AlignBottom
-                    visible: nameplate.wearing && !backend.importing
-                    text: qsTr("Take off")
-                    onClicked: backend.clearLens()
+                    Button2 {
+                        text: "🎲"
+                        implicitWidth: 38
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 400
+                        ToolTip.text: qsTr("Lens au hasard (Ctrl+R)")
+                        onClicked: window.surprise()
+                    }
+                    Button2 {
+                        visible: backend.lensName.length > 0
+                        text: qsTr("Retirer")
+                        onClicked: backend.clearLens()
+                    }
                 }
             }
-            // The client's hint caption ("OPEN YOUR MOUTH"), asked for by the Lens.
+
+            // The Lens's own caption ("OPEN YOUR MOUTH").
             Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: Math.max(100, nameplate.height + 42)
+                anchors.horizontalCenter: preview.horizontalCenter
+                anchors.bottom: preview.bottom
+                anchors.bottomMargin: 30
                 visible: backend.lensHintVisible
-                radius: 14
-                color: "#c4101114"
-                border.width: 1
-                border.color: "#33ffffff"
+                radius: 12
+                color: "#cc0b0c10"
                 implicitWidth: hintLabel.implicitWidth + 36
-                implicitHeight: hintLabel.implicitHeight + 20
+                implicitHeight: hintLabel.implicitHeight + 18
                 Label {
                     id: hintLabel
                     anchors.centerIn: parent
                     text: backend.lensHint
                     color: "white"
-                    font.pixelSize: 22
+                    font.pixelSize: 20
                     font.weight: Font.Bold
-                    font.letterSpacing: 0.6
-                    style: Text.Raised
-                    styleColor: "#99000000"
                 }
             }
-            // A Lens that paints with the user's picture asks for one here.
-            Chip {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.top: parent.top
-                anchors.topMargin: 92
-                visible: backend.lensNeedsPhoto && !backend.lensPhotoPicked
-                text: qsTr("Choose a photo…")
-                selected: true
-                implicitHeight: 36
-                onClicked: photoDialog.open()
+
+            // Bottom bar: the virtual camera, the camera source and the state of things.
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 64
+                color: window.bg
+                Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: window.line }
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
+                    spacing: 12
+                    AbstractButton {
+                        id: onAirButton
+                        hoverEnabled: true
+                        implicitHeight: 40
+                        implicitWidth: onAirRow.implicitWidth + 32
+                        onClicked: backend.toggleOutput()
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: backend.publishing ? qsTr("OBS reçoit l’image de la caméra « SnapKam ». Cliquer pour arrêter.")
+                                                         : qsTr("Envoyer l’image à la caméra virtuelle « SnapKam » (pour OBS)")
+                        background: Rectangle {
+                            radius: 10
+                            color: backend.publishing ? (onAirButton.hovered ? "#b91c1c" : "#991b1b")
+                                                      : (onAirButton.hovered ? window.hover : window.raised)
+                            border.width: 1
+                            border.color: backend.publishing ? window.onAir : window.line
+                        }
+                        contentItem: Item {
+                            Row {
+                                id: onAirRow
+                                anchors.centerIn: parent
+                                spacing: 10
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 10
+                                    height: 10
+                                    radius: 5
+                                    color: backend.publishing ? "white" : window.faint
+                                    SequentialAnimation on opacity {
+                                        running: backend.publishing
+                                        loops: Animation.Infinite
+                                        NumberAnimation { to: 0.35; duration: 700 }
+                                        NumberAnimation { to: 1; duration: 700 }
+                                    }
+                                }
+                                Label {
+                                    text: backend.publishing ? qsTr("CAMÉRA VIRTUELLE ACTIVE") : qsTr("Démarrer la caméra virtuelle")
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: backend.publishing ? 1 : 0
+                                    color: "white"
+                                }
+                            }
+                        }
+                    }
+                    ComboBox {
+                        id: sourceBox
+                        Layout.preferredWidth: 230
+                        model: backend.sources
+                        currentIndex: window.sourceIndex
+                        onActivated: index => { window.sourceIndex = index; backend.selectSource(index) }
+                        Accessible.name: qsTr("Caméra")
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        horizontalAlignment: Text.AlignRight
+                        text: toast.text
+                        opacity: toast.shown ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 250 } }
+                        color: window.quiet
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
+                    Rectangle {
+                        implicitWidth: oscText.implicitWidth + 20
+                        implicitHeight: 24
+                        radius: 12
+                        color: "transparent"
+                        border.width: 1
+                        border.color: backend.oscStatus.indexOf("OSC actif") === 0 ? Qt.alpha(window.good, 0.6) : window.line
+                        Label {
+                            id: oscText
+                            anchors.centerIn: parent
+                            text: backend.oscStatus.indexOf("OSC actif") === 0 ? "OSC " + backend.oscStatus.split(":").pop() : qsTr("OSC coupé")
+                            font.pixelSize: 11
+                            color: backend.oscStatus.indexOf("OSC actif") === 0 ? window.good : window.quiet
+                        }
+                        ToolTip.visible: oscHover.hovered
+                        ToolTip.text: backend.oscStatus
+                        HoverHandler { id: oscHover }
+                    }
+                }
+            }
+            // Messages show for a few seconds in the bottom bar.
+            QtObject {
+                id: toast
+                property string text: ""
+                property bool shown: false
+                function say(message) {
+                    if (!message || message.length === 0)
+                        return
+                    text = message
+                    shown = true
+                    toastTimer.restart()
+                }
+            }
+            Timer { id: toastTimer; interval: 6000; onTriggered: toast.shown = false }
+            Connections {
+                target: backend
+                function onStatusChanged() { toast.say(backend.status) }
+                function onImportChanged() { toast.say(backend.importStatus) }
+                function onEffectStatusChanged() { toast.say(backend.effectStatus) }
             }
         }
 
-        // ---- The Lens browser ----
+        // ---- The rail ----
         Rectangle {
-            visible: window.browserShown
-            Layout.preferredWidth: Math.round(Math.min(430, Math.max(280, window.width * 0.36)))
+            Layout.preferredWidth: 72
+            Layout.fillHeight: true
+            color: window.bg
+            Rectangle { anchors.left: parent.left; width: 1; height: parent.height; color: window.line }
+            Column {
+                anchors.top: parent.top
+                anchors.topMargin: 8
+                width: parent.width
+                RailButton { text: qsTr("Lenses"); glyph: "◉"; selected: window.page === "lenses"; onClicked: window.page = "lenses" }
+                RailButton { text: qsTr("Effets"); glyph: "✦"; selected: window.page === "effects"; onClicked: window.page = "effects" }
+                RailButton { text: qsTr("Réglages"); glyph: "⚙"; selected: window.page === "settings"; onClicked: window.page = "settings" }
+            }
+        }
+
+        // ---- The page ----
+        Rectangle {
+            Layout.preferredWidth: Math.round(Math.min(460, Math.max(340, window.width * 0.32)))
             Layout.fillHeight: true
             color: window.panel
 
-            ColumnLayout {
+            // ============ LENSES ============
+            Item {
+                id: lensesPage
                 anchors.fill: parent
-                anchors.margins: 14
-                anchors.bottomMargin: 0
-                spacing: 10
+                visible: window.page === "lenses"
 
-                // Face effects need the face model, fetched once (tools/fetch_snap_resources.py);
-                // builds without their own resources also fetch Snap Camera's.
-                Rectangle {
-                    visible: !backend.lensResourcesReady
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: resourceColumn.implicitHeight + 24
-                    radius: 12
-                    color: window.raised
-                    ColumnLayout {
-                        id: resourceColumn
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 12
-                        spacing: 8
-                        Label {
-                            Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                            color: window.ink
-                            font.pixelSize: 13
-                            text: qsTr("Face effects need a one-time download of the face model. Effects that do not follow a face work without it.")
-                        }
-                        ProgressBar {
-                            Layout.fillWidth: true
-                            visible: backend.fetchingResources
-                            indeterminate: backend.resourceProgress < 0
-                            value: Math.max(0, backend.resourceProgress)
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            visible: backend.resourceStatus.length > 0
-                            wrapMode: Text.WordWrap
-                            color: window.quiet
-                            font.pixelSize: 12
-                            text: backend.resourceStatus
-                        }
-                        RowLayout {
-                            spacing: 8
-                            Chip {
-                                visible: !backend.fetchingResources
-                                selected: true
-                                implicitHeight: 32
-                                text: backend.resourceStatus.length > 0 ? qsTr("Try again") : qsTr("Download")
-                                onClicked: backend.fetchLensResources()
-                            }
-                            Chip {
-                                visible: backend.fetchingResources
-                                implicitHeight: 32
-                                text: qsTr("Stop")
-                                onClicked: backend.cancelLensResources()
-                            }
-                        }
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-                    // Search, with its own way out.
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 40
-                        radius: 20
-                        color: window.raised
-                        border.width: search.activeFocus ? 2 : 0
-                        border.color: Material.accent
-                        Label {
-                            id: glass
-                            anchors.left: parent.left
-                            anchors.leftMargin: 14
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "⌕"
-                            font.pixelSize: 19
-                            color: window.quiet
-                        }
-                        TextInput {
-                            id: search
-                            anchors.left: glass.right
-                            anchors.leftMargin: 8
-                            anchors.right: clear.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: window.ink
-                            selectionColor: Material.accent
-                            selectedTextColor: window.onAccent
-                            font.family: window.font.family
-                            font.pixelSize: 14
-                            clip: true
-                            selectByMouse: true
-                            Accessible.name: hint.text
-                            Keys.onEscapePressed: { text = ""; focus = false; if (window.discovering) backend.discover.top() }
-                            // Enter wears the first Lens found, or searches Jaku's archive; Down goes into the results.
-                            Keys.onReturnPressed: {
-                                if (window.discovering) {
-                                    if (text.trim().length > 0) backend.discover.search(text)
-                                    else backend.discover.top()
-                                } else if (window.searching && window.shownLenses.length > 0) {
-                                    window.wear(window.shownLenses[0])
-                                }
-                            }
-                            Keys.onDownPressed: {
-                                if (window.discovering && discoverGrid.count > 0) discoverGrid.forceActiveFocus()
-                                else if (!window.atHome && grid.count > 0) grid.forceActiveFocus()
-                            }
-                            onTextChanged: if (window.discovering) discoverTyping.restart()
-                            Label {
-                                id: hint
-                                visible: search.text.length === 0
-                                text: window.discovering ? qsTr("Search Jaku's Lens archive") : qsTr("Search %1 Lenses").arg(window.offered.length)
-                                font.pixelSize: 14
-                                color: window.quiet
-                            }
-                        }
-                        ToolButton {
-                            id: clear
-                            anchors.right: parent.right
-                            anchors.rightMargin: 4
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: search.text.length > 0
-                            width: visible ? 32 : 8
-                            height: 32
-                            text: "✕"
-                            onClicked: { search.text = ""; if (window.discovering) backend.discover.top() }
-                            Accessible.name: qsTr("Clear the search")
-                        }
-                    }
-                    RoundButton {
-                        implicitWidth: 40
-                        implicitHeight: 40
-                        flat: true
-                        text: "✦"
-                        font.pixelSize: 18
-                        onClicked: window.surprise()
-                        Accessible.name: qsTr("Surprise me")
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 400
-                        ToolTip.text: qsTr("Surprise me (Ctrl+R)")
-                    }
-                }
-
-                Timer {
-                    id: discoverTyping
-                    interval: 500
-                    repeat: false
-                    onTriggered: if (window.discovering) {
-                        if (search.text.trim().length > 0) backend.discover.search(search.text)
-                        else backend.discover.top()
-                    }
-                }
-
-                // Where to look: a line under the place in use slides between them.
-                Item {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 34
-                    visible: !window.searching
-                    Flickable {
-                        id: tabStrip
-                        width: parent.width
-                        height: 34
-                        contentWidth: Math.max(width, tabs.x + tabs.width)
-                        clip: true
-                        flickableDirection: Flickable.HorizontalFlick
+                Column {
+                    id: lensesHead
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 16
+                    spacing: 12
                     Row {
-                        id: tabs
-                        x: 4
-                        spacing: window.width >= 360 ? 20 : 12
-                        Repeater {
-                            model: [
-                                { key: "home", label: qsTr("Home"), count: "" },
-                                { key: "favorites", label: qsTr("Favorites"), count: window.favoriteLenses.length > 0 ? String(window.favoriteLenses.length) : "" },
-                                { key: "effects", label: qsTr("Effects"), count: "" },
-                                { key: "all", label: qsTr("All Lenses"), count: String(window.offered.length) },
-                                { key: "discover", label: qsTr("Discover"), count: "" }
-                            ]
-                            AbstractButton {
-                                id: tabButton
-                                required property var modelData
-                                readonly property bool selected: window.tab === modelData.key
-                                height: 32
-                                implicitWidth: tabRow.implicitWidth
-                                hoverEnabled: true
-                                onClicked: window.tab = modelData.key
-                                Accessible.name: modelData.label
-                                contentItem: Item {
-                                    Row {
-                                        id: tabRow
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        spacing: 5
-                                        Label {
-                                            id: tabName
-                                            text: tabButton.modelData.label
-                                            font.pixelSize: 14
-                                            font.weight: Font.DemiBold
-                                            font.underline: tabButton.visualFocus
-                                            color: tabButton.selected || tabButton.hovered ? window.ink : window.quiet
-                                        }
-                                        Label {
-                                            visible: text.length > 0
-                                            text: tabButton.modelData.count
-                                            font.pixelSize: 11
-                                            anchors.baseline: tabName.baseline
-                                            color: window.quiet
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: window.line }
-                    Rectangle {
-                        readonly property Item under: tabs.children[["home", "favorites", "effects", "all", "discover"].indexOf(window.tab)] || null
-                        anchors.bottom: parent.bottom
-                        x: under ? tabStrip.contentX + tabs.x + under.x : 0
-                        width: under ? under.width : 0
-                        height: 2
-                        radius: 1
-                        color: Material.accent
-                        Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                    }
-                }
-
-                Flow {
-                    Layout.fillWidth: true
-                    visible: window.tab === "all" && !window.searching
-                    spacing: 6
-                    Chip { text: qsTr("Every kind"); selected: window.kind === ""; onClicked: window.kind = "" }
-                    Repeater {
-                        model: window.kinds
-                        Chip {
-                            required property var modelData
-                            visible: (window.kindCounts[modelData.key] || 0) > 0
-                            text: modelData.label
-                            count: String(window.kindCounts[modelData.key] || 0)
-                            selected: window.kind === modelData.key
-                            onClicked: window.kind = modelData.key
-                        }
-                    }
-                }
-
-                Flow {
-                    Layout.fillWidth: true
-                    visible: window.discovering
-                    spacing: 6
-                    Chip {
-                        text: qsTr("Popular")
-                        selected: backend.discover.shelf === ""
-                        onClicked: backend.discover.top()
-                    }
-                    Repeater {
-                        model: backend.discover.categories.filter(shelf => shelf.count > 0)
-                        Chip {
-                            required property var modelData
-                            text: modelData.title
-                            selected: backend.discover.shelf === modelData.id
-                            onClicked: backend.discover.category(modelData.id)
-                        }
-                    }
-                }
-
-                // Home: the user's own Lenses first, the kinds, and a handful to try.
-                Flickable {
-                    id: home
-                    visible: window.atHome
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    clip: true
-                    contentHeight: homeColumn.height + 16
-                    ScrollBar.vertical: ScrollBar {}
-                    readonly property int columns: width >= 330 ? 3 : 2
-                    readonly property real tileSide: Math.floor(width / columns)
-                    Column {
-                        id: homeColumn
-                        width: home.width
-                        spacing: 4
-
-                        SectionTitle {
-                            visible: window.favoriteLenses.length > 0
-                            text: qsTr("Favorites")
-                            action: window.favoriteLenses.length > home.columns * 2 ? qsTr("See all %1").arg(window.favoriteLenses.length) : ""
-                            onActed: window.tab = "favorites"
-                        }
-                        Flow {
-                            visible: window.favoriteLenses.length > 0
-                            width: parent.width
-                            Repeater {
-                                model: window.favoriteLenses.slice(0, home.columns * 2)
-                                LensTile { required property var modelData; lens: modelData; side: home.tileSide; activeFocusOnTab: true }
-                            }
-                        }
-
-                        SectionTitle {
-                            visible: window.recentLenses.length > 0
-                            text: qsTr("Worn lately")
-                        }
-                        Flow {
-                            visible: window.recentLenses.length > 0
-                            width: parent.width
-                            Repeater {
-                                model: window.recentLenses.slice(0, home.columns)
-                                LensTile { required property var modelData; lens: modelData; side: home.tileSide; activeFocusOnTab: true }
-                            }
-                        }
-
-                        SectionTitle {
-                            visible: backend.lenses.length > 0
-                            text: qsTr("Browse by kind")
-                        }
-                        Flow {
-                            visible: backend.lenses.length > 0
-                            width: parent.width
-                            bottomPadding: 6
-                            Repeater {
-                                model: window.kinds
-                                Item {
-                                    id: kindCard
-                                    required property var modelData
-                                    readonly property int count: window.kindCounts[modelData.key] || 0
-                                    visible: count > 0
-                                    width: home.tileSide
-                                    height: Math.round(home.tileSide * 0.62)
-                                    activeFocusOnTab: true
-                                    Accessible.role: Accessible.Button
-                                    Accessible.name: qsTr("%1, %2 Lenses").arg(modelData.label).arg(count)
-                                    Keys.onReturnPressed: window.browse(modelData.key)
-                                    Keys.onSpacePressed: window.browse(modelData.key)
-                                    Item {
-                                        anchors.fill: parent
-                                        anchors.margins: 4
-                                        Thumb {
-                                            anchors.fill: parent
-                                            source: window.kindFaces[kindCard.modelData.key] || ""
-                                        }
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            radius: 12
-                                            border.width: kindCard.activeFocus ? 3 : 1
-                                            border.color: kindCard.activeFocus ? window.ink : kindHover.hovered ? Qt.alpha(window.ink, 0.5) : Qt.alpha(window.ink, 0.08)
-                                            gradient: Gradient {
-                                                GradientStop { position: 0; color: kindHover.hovered ? "#00000000" : "#1f000000" }
-                                                GradientStop { position: 1; color: "#cc000000" }
-                                            }
-                                        }
-                                        Column {
-                                            anchors.left: parent.left
-                                            anchors.bottom: parent.bottom
-                                            anchors.margins: 9
-                                            Label {
-                                                text: kindCard.modelData.label
-                                                font.pixelSize: 15
-                                                font.weight: Font.Bold
-                                                font.variableAxes: { "wdth": 88 }
-                                                color: "white"
-                                            }
-                                            Label {
-                                                text: String(kindCard.count)
-                                                font.pixelSize: 11
-                                                color: "#b3ffffff"
-                                            }
-                                        }
-                                        HoverHandler { id: kindHover }
-                                        TapHandler { onTapped: window.browse(kindCard.modelData.key) }
-                                    }
-                                }
-                            }
-                        }
-
-                        SectionTitle {
-                            visible: window.picks.length > 0
-                            text: qsTr("Try one")
-                            action: qsTr("Shuffle")
-                            onActed: window.shuffle()
-                        }
-                        Flow {
-                            visible: window.picks.length > 0
-                            width: parent.width
-                            Repeater {
-                                model: window.picks
-                                LensTile { required property var modelData; lens: modelData; side: home.tileSide; activeFocusOnTab: true }
-                            }
-                        }
-
+                        width: parent.width
                         Label {
-                            visible: backend.lenses.length === 0
-                            width: parent.width
-                            topPadding: 60
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.Wrap
-                            color: window.quiet
-                            text: qsTr("No Lenses here yet. Find one in Discover, or import one from the ⋮ menu on the picture.")
-                        }
-                        Label {
-                            visible: backend.lenses.length > 0 && window.favoriteLenses.length === 0
-                            width: parent.width
-                            topPadding: 8
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.Wrap
-                            color: window.quiet
-                            font.pixelSize: 12
-                            text: qsTr("Star a Lens to keep it at the top of this page.")
-                        }
-                    }
-                }
-
-                // SnapKam's own effects: they go over the picture, with or without a Lens.
-                // The effects in use keep their place at the top with their controls; only
-                // the list to pick from scrolls, so nothing has to be scrolled back to.
-                ColumnLayout {
-                    id: effectsPage
-                    visible: window.atEffects
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 0
-                    readonly property string wanted: effectFilter.text.trim().toLowerCase()
-                    readonly property bool narrow: width < 340
-                    function shown(custom) {
-                        return backend.effects.filter(effect => !!effect.custom === custom
-                                                      && (wanted.length === 0 || effect.name.toLowerCase().indexOf(wanted) >= 0))
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 30
-                        spacing: 8
-                        Label {
-                            id: inUseTitle
-                            Layout.leftMargin: 4
-                            text: qsTr("In use")
-                            font.pixelSize: 16
-                            font.weight: Font.DemiBold
-                            font.variableAxes: { "wdth": 88 }
+                            text: qsTr("Lenses")
+                            font.pixelSize: 22
+                            font.weight: Font.Bold
                             color: window.ink
                         }
+                        Item { width: 10; height: 1 }
                         Label {
-                            Layout.alignment: Qt.AlignBaseline
-                            text: qsTr("%1 of %2").arg(backend.effectLayers.length).arg(backend.mostEffects)
-                            font.pixelSize: 11
+                            anchors.baseline: parent.children[0].baseline
+                            text: qsTr("%1 dans le cache Snap Camera").arg(backend.lenses.length)
+                            font.pixelSize: 12
                             color: window.quiet
                         }
-                        Item { Layout.fillWidth: true }
-                        AbstractButton {
-                            id: allOff
-                            visible: backend.effectLayers.length > 1
-                            Layout.rightMargin: 4
-                            hoverEnabled: true
-                            onClicked: backend.clearEffects()
-                            contentItem: Label {
-                                text: qsTr("Turn all off")
-                                font.pixelSize: 12
-                                font.underline: allOff.visualFocus
-                                color: allOff.hovered || allOff.visualFocus ? Material.accent : window.quiet
+                    }
+                    TextField {
+                        id: search
+                        width: parent.width
+                        placeholderText: qsTr("Chercher un nom ou un numéro…")
+                        selectByMouse: true
+                        Accessible.name: placeholderText
+                        Keys.onEscapePressed: text = ""
+                    }
+                    Row {
+                        spacing: 6
+                        Pill { text: qsTr("Toutes · %1").arg(backend.lenses.length); selected: window.shelf === "all"; onClicked: window.shelf = "all" }
+                        Pill { text: qsTr("★ Favoris · %1").arg(window.byIds(backend.favoriteIds).length); selected: window.shelf === "favorites"; onClicked: window.shelf = "favorites" }
+                        Pill { text: qsTr("Récentes"); selected: window.shelf === "recent"; onClicked: window.shelf = "recent" }
+                    }
+                }
+
+                GridView {
+                    id: grid
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: lensesHead.bottom
+                    anchors.bottom: parent.bottom
+                    anchors.topMargin: 12
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 4
+                    clip: true
+                    readonly property int across: Math.max(2, Math.floor(width / 118))
+                    cellWidth: Math.floor((width - 8) / across)
+                    cellHeight: cellWidth + 30
+                    model: window.shownLenses
+                    cacheBuffer: 400
+                    ScrollBar.vertical: ScrollBar {}
+                    delegate: Item {
+                        id: tile
+                        required property var modelData
+                        readonly property bool current: modelData.path === backend.lensPath
+                        readonly property bool favorite: backend.favoriteIds.indexOf(modelData.id) >= 0
+                        width: grid.cellWidth
+                        height: grid.cellHeight
+                        Rectangle {
+                            id: picture
+                            x: 4
+                            y: 4
+                            width: parent.width - 8
+                            height: width
+                            radius: 12
+                            clip: true
+                            color: Qt.hsla(window.hue(tile.modelData.id), 0.45, 0.22, 1)
+                            border.width: tile.current ? 2 : 1
+                            border.color: tile.current ? window.accent : tileMouse.containsMouse ? window.quiet : window.line
+                            Label {
+                                anchors.centerIn: parent
+                                visible: tile.modelData.thumbnail.length === 0
+                                width: parent.width - 16
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 3
+                                elide: Text.ElideRight
+                                text: tile.modelData.named ? tile.modelData.name : tile.modelData.id
+                                font.pixelSize: tile.modelData.named ? 13 : 11
+                                font.weight: Font.Bold
+                                color: Qt.hsla(window.hue(tile.modelData.id), 0.6, 0.82, 1)
                             }
+                            Image {
+                                anchors.fill: parent
+                                anchors.margins: tile.current ? 2 : 1
+                                visible: tile.modelData.thumbnail.length > 0
+                                source: tile.modelData.thumbnail
+                                asynchronous: true
+                                fillMode: Image.PreserveAspectCrop
+                                sourceSize.width: 192
+                                sourceSize.height: 192
+                            }
+                            Rectangle {
+                                visible: tile.favorite
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 6
+                                width: 22
+                                height: 22
+                                radius: 11
+                                color: "#b30b0c10"
+                                Label { anchors.centerIn: parent; text: "★"; color: window.warn; font.pixelSize: 12 }
+                            }
+                            Rectangle {
+                                visible: tile.current
+                                anchors.left: parent.left
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 6
+                                width: onLabel.implicitWidth + 12
+                                height: 18
+                                radius: 9
+                                color: window.accent
+                                Label { id: onLabel; anchors.centerIn: parent; text: qsTr("ACTIVE"); font.pixelSize: 9; font.weight: Font.Bold; color: "#14101f" }
+                            }
+                        }
+                        Label {
+                            anchors.top: picture.bottom
+                            anchors.topMargin: 4
+                            x: 6
+                            width: parent.width - 12
+                            // Under a picture, the name; under a tile that shows the name already, the number.
+                            text: tile.modelData.thumbnail.length > 0 ? tile.modelData.name : "#" + tile.modelData.id
+                            elide: Text.ElideRight
+                            font.pixelSize: 11
+                            color: tile.current ? window.ink : tile.modelData.thumbnail.length > 0 ? window.quiet : window.faint
+                        }
+                        MouseArea {
+                            id: tileMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: mouse => {
+                                if (mouse.button === Qt.RightButton) {
+                                    lensMenu.lens = tile.modelData
+                                    lensMenu.popup()
+                                } else {
+                                    window.wear(tile.modelData)
+                                }
+                            }
+                        }
+                        ToolTip.visible: tileMouse.containsMouse
+                        ToolTip.delay: 700
+                        ToolTip.text: qsTr("%1\n#%2 · clic droit pour renommer").arg(tile.modelData.name).arg(tile.modelData.id)
+                    }
+                }
+                Column {
+                    anchors.centerIn: grid
+                    width: grid.width - 40
+                    spacing: 10
+                    visible: window.shownLenses.length === 0
+                    Label {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        color: window.quiet
+                        text: !backend.lensFolderFound ? qsTr("Le dossier des Lenses est introuvable :\n%1").arg(backend.lensFolder)
+                              : window.query.length > 0 ? qsTr("Aucune Lens ne correspond à « %1 ».").arg(search.text.trim())
+                              : window.shelf === "favorites" ? qsTr("Pas encore de favoris. Clic droit sur une Lens, ou ★ en haut.")
+                              : window.shelf === "recent" ? qsTr("Les Lenses portées apparaîtront ici.")
+                              : qsTr("Aucune Lens dans ce dossier.")
+                    }
+                    Button2 {
+                        visible: !backend.lensFolderFound
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        primary: true
+                        text: qsTr("Choisir le dossier…")
+                        onClicked: folderDialog.open()
+                    }
+                }
+            }
+
+            // ============ EFFECTS ============
+            Flickable {
+                id: effectsPage
+                anchors.fill: parent
+                visible: window.page === "effects"
+                clip: true
+                contentHeight: effectsColumn.height + 32
+                ScrollBar.vertical: ScrollBar {}
+                Column {
+                    id: effectsColumn
+                    x: 16
+                    y: 16
+                    width: effectsPage.width - 32
+                    spacing: 10
+                    Row {
+                        width: parent.width
+                        Label { text: qsTr("Effets"); font.pixelSize: 22; font.weight: Font.Bold; color: window.ink }
+                        Item { width: 10; height: 1 }
+                        Label {
+                            anchors.baseline: parent.children[0].baseline
+                            text: qsTr("%1 sur %2 actifs").arg(backend.effectLayers.length).arg(backend.mostEffects)
+                            font.pixelSize: 12
+                            color: window.quiet
                         }
                     }
                     Label {
-                        visible: backend.effectLayers.length === 0
-                        Layout.fillWidth: true
-                        Layout.topMargin: 2
-                        leftPadding: 4
-                        rightPadding: 4
+                        width: parent.width
                         wrapMode: Text.Wrap
                         color: window.quiet
                         font.pixelSize: 12
-                        text: qsTr("Nothing on. Pick up to %1 below; each can go on the person, the background or everything.").arg(backend.mostEffects)
+                        text: qsTr("Des filtres qui se posent par-dessus la Lens. Clic pour activer, clic à nouveau pour couper.")
                     }
-                    // In the order they are drawn: each works on what the one before it left.
-                    // In a short window the strips scroll by themselves and leave room for the list.
-                    Flickable {
-                        id: inUse
-                        visible: backend.effectLayers.length > 0
-                        Layout.fillWidth: true
-                        Layout.topMargin: 4
-                        Layout.preferredHeight: Math.min(strips.height, Math.max(120, effectsPage.height * 0.55))
-                        clip: true
-                        contentHeight: strips.height
-                        boundsBehavior: Flickable.StopAtBounds
-                        ScrollBar.vertical: ScrollBar { policy: inUse.contentHeight > inUse.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
-                        Column {
-                            id: strips
-                            width: inUse.width
-                            spacing: 6
-                            Repeater {
-                                model: backend.effectLayers
-                                Rectangle {
-                                    id: layerCard
-                                    required property var modelData
-                                    required property int index
-                                    width: strips.width
-                                    height: layerBody.implicitHeight + 16
-                                    radius: 12
-                                    color: window.raised
-                                    ColumnLayout {
-                                        id: layerBody
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.top: parent.top
-                                        anchors.margins: 8
-                                        anchors.leftMargin: 12
-                                        spacing: 4
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 6
-                                            Label {
-                                                text: qsTr("%1.").arg(layerCard.index + 1)
-                                                font.pixelSize: 12
-                                                font.weight: Font.DemiBold
-                                                color: Material.accent
-                                            }
-                                            Label {
-                                                Layout.fillWidth: true
-                                                text: layerCard.modelData.name
-                                                font.pixelSize: 14
-                                                font.weight: Font.DemiBold
-                                                font.variableAxes: { "wdth": 88 }
-                                                color: window.ink
-                                                elide: Text.ElideRight
-                                            }
-                                            AbstractButton {
-                                                id: offButton
-                                                implicitWidth: 22
-                                                implicitHeight: 22
-                                                hoverEnabled: true
-                                                onClicked: backend.toggleEffect(layerCard.modelData.id)
-                                                Accessible.name: qsTr("Turn off %1").arg(layerCard.modelData.name)
-                                                ToolTip.visible: hovered
-                                                ToolTip.delay: 400
-                                                ToolTip.text: qsTr("Turn off")
-                                                background: Rectangle {
-                                                    radius: 11
-                                                    color: offButton.hovered ? window.panel : "transparent"
-                                                    border.width: offButton.visualFocus ? 2 : 0
-                                                    border.color: Material.accent
-                                                }
-                                                contentItem: Label {
-                                                    text: "✕"
-                                                    font.pixelSize: 12
-                                                    horizontalAlignment: Text.AlignHCenter
-                                                    verticalAlignment: Text.AlignVCenter
-                                                    color: offButton.hovered || offButton.visualFocus ? Material.accent : window.quiet
-                                                }
-                                            }
-                                        }
-                                        // Where it goes and how strong, side by side; one under
-                                        // the other when the pane is narrow.
-                                        GridLayout {
-                                            Layout.fillWidth: true
-                                            columns: effectsPage.narrow ? 1 : 2
-                                            columnSpacing: 12
-                                            rowSpacing: 2
-                                            Rectangle {
-                                                implicitWidth: whereRow.implicitWidth + 2
-                                                implicitHeight: 26
-                                                radius: 13
-                                                color: "transparent"
-                                                border.width: 1
-                                                border.color: window.line
-                                                Row {
-                                                    id: whereRow
-                                                    x: 1
-                                                    y: 1
-                                                    Repeater {
-                                                        model: window.wheres
-                                                        AbstractButton {
-                                                            id: whereButton
-                                                            required property string modelData
-                                                            required property int index
-                                                            readonly property bool selected: layerCard.modelData.where === index
-                                                            height: 24
-                                                            implicitWidth: whereName.implicitWidth + 20
-                                                            hoverEnabled: true
-                                                            onClicked: backend.setEffectWhere(layerCard.modelData.id, index)
-                                                            Accessible.name: qsTr("%1 on %2").arg(layerCard.modelData.name).arg(modelData)
-                                                            background: Rectangle {
-                                                                radius: 12
-                                                                color: whereButton.selected ? Qt.alpha(Material.accent, 0.2) : whereButton.hovered ? window.panel : "transparent"
-                                                                border.width: whereButton.selected || whereButton.visualFocus ? 1 : 0
-                                                                border.color: Material.accent
-                                                            }
-                                                            contentItem: Label {
-                                                                id: whereName
-                                                                text: whereButton.modelData
-                                                                font.pixelSize: 11
-                                                                font.weight: whereButton.selected ? Font.DemiBold : Font.Normal
-                                                                horizontalAlignment: Text.AlignHCenter
-                                                                verticalAlignment: Text.AlignVCenter
-                                                                color: window.ink
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            Slider {
-                                                Layout.fillWidth: true
-                                                Layout.preferredHeight: 26
-                                                from: 0
-                                                to: 1
-                                                value: layerCard.modelData.amount
-                                                // The stack is told when the slider is let go: telling it while
-                                                // it moves would rebuild this strip under the pointer.
-                                                onPressedChanged: if (!pressed) backend.setEffectAmount(layerCard.modelData.id, value)
-                                                Accessible.name: qsTr("Strength of %1").arg(layerCard.modelData.name)
-                                                ToolTip.visible: hovered && !pressed
-                                                ToolTip.delay: 600
-                                                ToolTip.text: qsTr("Strength")
-                                            }
-                                        }
+                    // The effects on, each with where it goes and how strong.
+                    Repeater {
+                        model: backend.effectLayers
+                        Card {
+                            id: layerCard
+                            required property var modelData
+                            spacing: 8
+                            Item {
+                                width: parent.width
+                                height: 24
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: layerCard.modelData.name
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                    color: window.ink
+                                }
+                                Pill {
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    implicitHeight: 24
+                                    text: qsTr("Couper")
+                                    onClicked: backend.toggleEffect(layerCard.modelData.id)
+                                }
+                            }
+                            Row {
+                                spacing: 6
+                                Repeater {
+                                    model: window.wheres
+                                    Pill {
+                                        required property string modelData
+                                        required property int index
+                                        implicitHeight: 26
+                                        text: modelData
+                                        selected: layerCard.modelData.where === index
+                                        onClicked: backend.setEffectWhere(layerCard.modelData.id, index)
                                     }
                                 }
                             }
+                            Slider {
+                                width: parent.width
+                                from: 0
+                                to: 1
+                                value: layerCard.modelData.amount
+                                onPressedChanged: if (!pressed) backend.setEffectAmount(layerCard.modelData.id, value)
+                                Accessible.name: qsTr("Intensité de %1").arg(layerCard.modelData.name)
+                            }
                         }
                     }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 10
-                        Layout.preferredHeight: 1
-                        color: window.line
+                    Button2 {
+                        visible: backend.effectLayers.length > 1
+                        text: qsTr("Tout couper")
+                        onClicked: backend.clearEffects()
                     }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 10
-                        Layout.bottomMargin: 8
+                    SectionHead { text: qsTr("Tous les effets") }
+                    Flow {
+                        width: parent.width
                         spacing: 8
-                        Rectangle {
-                            Layout.preferredWidth: Math.min(220, effectsPage.width - 60)
-                            Layout.preferredHeight: 32
-                            radius: 16
-                            color: window.raised
-                            border.width: effectFilter.activeFocus ? 2 : 0
-                            border.color: Material.accent
-                            Label {
-                                id: filterGlass
-                                anchors.left: parent.left
-                                anchors.leftMargin: 12
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "⌕"
-                                font.pixelSize: 15
-                                color: window.quiet
-                            }
-                            TextInput {
-                                id: effectFilter
-                                anchors.left: filterGlass.right
-                                anchors.leftMargin: 6
-                                anchors.right: parent.right
-                                anchors.rightMargin: 12
-                                anchors.verticalCenter: parent.verticalCenter
-                                color: window.ink
-                                selectionColor: Material.accent
-                                selectedTextColor: window.onAccent
-                                font.family: window.font.family
-                                font.pixelSize: 12
-                                clip: true
-                                selectByMouse: true
-                                Accessible.name: filterHint.text
-                                Keys.onEscapePressed: { text = ""; focus = false }
-                                // Enter turns on the only effect left by the filter.
-                                Keys.onReturnPressed: {
-                                    const left = effectsPage.shown(false).concat(effectsPage.shown(true))
-                                    if (effectsPage.wanted.length > 0 && left.length === 1)
-                                        backend.toggleEffect(left[0].id)
-                                }
-                                Label {
-                                    id: filterHint
-                                    visible: effectFilter.text.length === 0
-                                    text: qsTr("Filter effects")
-                                    font.pixelSize: 12
-                                    color: window.quiet
-                                }
+                        Repeater {
+                            model: backend.effects
+                            Pill {
+                                required property var modelData
+                                readonly property bool on: backend.effectLayers.some(layer => layer.id === modelData.id)
+                                implicitHeight: 34
+                                text: modelData.name
+                                selected: on
+                                enabled: on || backend.effectLayers.length < backend.mostEffects
+                                onClicked: backend.toggleEffect(modelData.id)
                             }
                         }
-                        Item { Layout.fillWidth: true }
-                        Label {
-                            Layout.rightMargin: 4
-                            text: effectsPage.wanted.length > 0
-                                  ? qsTr("%1 of %2").arg(effectsPage.shown(false).length + effectsPage.shown(true).length).arg(backend.effects.length)
-                                  : String(backend.effects.length)
-                            font.pixelSize: 11
-                            color: window.quiet
+                    }
+                    Button2 {
+                        text: qsTr("Ouvrir mon dossier d’effets")
+                        onClicked: backend.openEffectsFolder()
+                    }
+                }
+            }
+
+            // ============ SETTINGS ============
+            Flickable {
+                id: settingsPage
+                anchors.fill: parent
+                visible: window.page === "settings"
+                clip: true
+                contentHeight: settingsColumn.height + 40
+                ScrollBar.vertical: ScrollBar {}
+                Column {
+                    id: settingsColumn
+                    x: 16
+                    y: 16
+                    width: settingsPage.width - 32
+                    spacing: 10
+                    Label { text: qsTr("Réglages"); font.pixelSize: 22; font.weight: Font.Bold; color: window.ink }
+
+                    SectionHead { text: qsTr("Caméra") }
+                    Card {
+                        Column {
+                            width: parent.width
+                            spacing: 6
+                            Label { text: qsTr("Source"); color: window.ink; font.pixelSize: 13 }
+                            ComboBox {
+                                width: parent.width
+                                model: backend.sources
+                                currentIndex: window.sourceIndex
+                                onActivated: index => { window.sourceIndex = index; backend.selectSource(index) }
+                            }
+                            Label {
+                                visible: backend.cameraFormat.length > 0 && window.sourceIndex > 0
+                                width: parent.width
+                                wrapMode: Text.Wrap
+                                text: backend.cameraFormat
+                                color: window.quiet
+                                font.pixelSize: 11
+                            }
+                        }
+                        Toggle {
+                            text: qsTr("Miroir")
+                            detail: qsTr("Retourne l’image gauche-droite, dans l’aperçu et pour OBS.")
+                            checked: backend.mirror
+                            onToggled: on => backend.mirror = on
+                        }
+                        Toggle {
+                            text: qsTr("Rouvrir cette caméra au démarrage")
+                            checked: backend.autoCamera
+                            onToggled: on => backend.autoCamera = on
                         }
                     }
 
-                    Flickable {
-                        id: effectList
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        contentHeight: effectsColumn.height + 16
-                        ScrollBar.vertical: ScrollBar {}
+                    SectionHead { text: qsTr("Performance (processeur)") }
+                    Card {
+                        Choice {
+                            text: qsTr("Résolution de travail")
+                            detail: backend.processingHeight !== backend.activeHeight
+                                    ? qsTr("Prise en compte au prochain démarrage.")
+                                    : qsTr("La Cam Link envoie du 1080p ; SnapKam le réduit à cette taille dès l’arrivée, en une seule passe. 720p est le bon compromis ; 540p soulage encore le processeur.")
+                            options: [{ label: "1080p", value: 1080 }, { label: "720p", value: 720 },
+                                      { label: "540p", value: 540 }, { label: "360p", value: 360 }]
+                            value: backend.processingHeight
+                            onChosen: v => backend.processingHeight = v
+                        }
+                        Button2 {
+                            visible: backend.processingHeight !== backend.activeHeight
+                            primary: true
+                            text: qsTr("Redémarrer SnapKam maintenant")
+                            onClicked: backend.restartApp()
+                        }
+                        Choice {
+                            text: qsTr("Images par seconde (maximum)")
+                            detail: qsTr("Moins d’images = moins de calcul. 30 suffit pour une webcam de stream ; 20 ou 15 si le PC peine.")
+                            options: [{ label: qsTr("Caméra"), value: 0 }, { label: "30", value: 30 }, { label: "25", value: 25 },
+                                      { label: "20", value: 20 }, { label: "15", value: 15 }]
+                            value: backend.maxFps
+                            onChosen: v => backend.maxFps = v
+                        }
+                        Toggle {
+                            text: qsTr("Aperçu dans la fenêtre")
+                            detail: qsTr("Coupé, SnapKam n’affiche plus l’image mais OBS la reçoit toujours. L’aperçu s’arrête aussi tout seul quand la fenêtre est réduite.")
+                            checked: backend.previewEnabled
+                            onToggled: on => backend.previewEnabled = on
+                        }
+                    }
+
+                    SectionHead { text: qsTr("Caméra virtuelle") }
+                    Card {
+                        Toggle {
+                            text: qsTr("Démarrer automatiquement")
+                            detail: qsTr("Active la caméra « SnapKam » dès l’ouverture, pour qu’OBS la trouve toujours prête.")
+                            checked: backend.autoOutput
+                            onToggled: on => backend.autoOutput = on
+                        }
+                        Button2 {
+                            visible: !backend.windowsCamera
+                            text: qsTr("Choisir le périphérique…")
+                            enabled: !backend.publishing
+                            onClicked: deviceDialog.open()
+                        }
+                    }
+
+                    SectionHead { text: qsTr("Lenses") }
+                    Card {
                         Column {
-                            id: effectsColumn
-                            width: effectList.width
-                            spacing: 6
-                            readonly property int across: width < 300 ? 1 : 2
-                            readonly property real tile: (width - (across - 1) * 8) / across
-
-                            Grid {
+                            width: parent.width
+                            spacing: 4
+                            Label { text: qsTr("Dossier du cache Snap Camera"); color: window.ink; font.pixelSize: 13 }
+                            Label {
                                 width: parent.width
-                                columns: effectsColumn.across
-                                spacing: 8
-                                Repeater {
-                                    model: effectsPage.shown(false)
-                                    EffectRow { required property var modelData; effect: modelData; width: effectsColumn.tile }
-                                }
+                                wrapMode: Text.WrapAnywhere
+                                text: backend.lensFolder
+                                color: backend.lensFolderFound ? window.quiet : window.warn
+                                font.pixelSize: 11
                             }
                             Label {
-                                visible: effectsPage.wanted.length > 0 && effectsPage.shown(false).length + effectsPage.shown(true).length === 0
                                 width: parent.width
-                                leftPadding: 4
-                                topPadding: 6
+                                wrapMode: Text.Wrap
+                                text: backend.lensFolderFound ? qsTr("%1 Lenses trouvées. Les noms viennent du favorites.json du contrôleur Snap Camera ; renomme les autres avec un clic droit.").arg(backend.lenses.length)
+                                                              : qsTr("Dossier introuvable.")
                                 color: window.quiet
-                                font.pixelSize: 12
-                                text: qsTr("No effect has “%1” in its name.").arg(effectFilter.text.trim())
+                                font.pixelSize: 11
                             }
-
-                            SectionTitle {
-                                text: qsTr("Yours")
-                                action: qsTr("Open my effects folder")
-                                onActed: backend.openEffectsFolder()
-                            }
-                            Grid {
+                        }
+                        Row {
+                            spacing: 8
+                            Button2 { text: qsTr("Changer…"); onClicked: folderDialog.open() }
+                            Button2 { text: qsTr("Actualiser"); onClicked: backend.rescanLenses() }
+                        }
+                        Toggle {
+                            text: qsTr("Démarrer sans Lens")
+                            detail: qsTr("Sinon, la dernière Lens portée revient au lancement.")
+                            checked: backend.startWithoutLens
+                            onToggled: on => backend.startWithoutLens = on
+                        }
+                        // Face Lenses need the face model, downloaded once.
+                        Column {
+                            visible: !backend.lensResourcesReady
+                            width: parent.width
+                            spacing: 8
+                            Label {
                                 width: parent.width
-                                columns: effectsColumn.across
-                                spacing: 8
-                                Repeater {
-                                    model: effectsPage.shown(true)
-                                    EffectRow { required property var modelData; effect: modelData; width: effectsColumn.tile }
-                                }
+                                wrapMode: Text.Wrap
+                                color: window.warn
+                                font.pixelSize: 12
+                                text: qsTr("Les Lenses qui suivent le visage ont besoin du modèle de visage (téléchargement unique).")
+                            }
+                            ProgressBar {
+                                width: parent.width
+                                visible: backend.fetchingResources
+                                indeterminate: backend.resourceProgress < 0
+                                value: Math.max(0, backend.resourceProgress)
                             }
                             Label {
                                 width: parent.width
-                                leftPadding: 4
-                                rightPadding: 4
+                                visible: backend.resourceStatus.length > 0
                                 wrapMode: Text.Wrap
                                 color: window.quiet
-                                font.pixelSize: 12
-                                lineHeight: 1.25
-                                text: backend.effects.some(effect => effect.custom)
-                                      ? qsTr("Save a file in your effects folder and the picture changes at once. Click the picture to give an effect a new roll of the dice.")
-                                      : qsTr("An effect is a short text file. Open your effects folder to get a first one to change, with a guide beside it; saving the file changes the picture at once.")
-                            }
-                        }
-                    }
-                }
-
-                ColumnLayout {
-                    visible: window.discovering
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 4
-                    Label {
-                        Layout.fillWidth: true
-                        visible: backend.discover.status.length > 0
-                        leftPadding: 4
-                        text: backend.discover.status
-                        font.pixelSize: 12
-                        color: window.quiet
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        visible: backend.importStatus.length > 0
-                        leftPadding: 4
-                        wrapMode: Text.Wrap
-                        text: backend.importStatus
-                        font.pixelSize: 12
-                        color: window.quiet
-                    }
-                    GridView {
-                        id: discoverGrid
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        cellWidth: Math.floor(width / (width >= 330 ? 3 : 2))
-                        cellHeight: cellWidth + 34
-                        model: backend.discover.results
-                        cacheBuffer: 600
-                        activeFocusOnTab: true
-                        keyNavigationEnabled: true
-                        highlight: null
-                        onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) currentIndex = 0
-                        Keys.onReturnPressed: if (currentIndex >= 0) {
-                            window.previewLens = backend.discover.results[currentIndex]
-                            lensPreview.open()
-                        }
-                        Keys.onEscapePressed: search.forceActiveFocus()
-                        ScrollBar.vertical: ScrollBar {}
-                        delegate: Item {
-                            required property var modelData
-                            width: discoverGrid.cellWidth
-                            height: discoverGrid.cellHeight
-                            Accessible.role: Accessible.Button
-                            Accessible.name: modelData.name
-                            Item {
-                                id: discoverTile
-                                x: 4
-                                y: 4
-                                width: parent.width - 8
-                                height: width
-                                // The archive's own picture, with the Lens's icon behind it
-                                // when that picture is missing.
-                                Image {
-                                    anchors.fill: parent
-                                    source: modelData.icon.length > 0 ? modelData.icon : modelData.poster
-                                    asynchronous: true
-                                    sourceSize.width: 360
-                                    fillMode: Image.PreserveAspectCrop
-                                    cache: true
-                                }
-                                Image {
-                                    anchors.fill: parent
-                                    source: modelData.poster
-                                    asynchronous: true
-                                    sourceSize.width: 360
-                                    fillMode: Image.PreserveAspectCrop
-                                    cache: true
-                                    visible: status === Image.Ready
-                                }
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: 12
-                                    color: "transparent"
-                                    border.width: discoverHover.hovered || (discoverGrid.activeFocus && GridView.isCurrentItem) ? 2 : 1
-                                    border.color: discoverHover.hovered ? Qt.alpha(window.ink, 0.5) : Qt.alpha(window.ink, 0.08)
-                                }
-                                Rectangle {
-                                    visible: modelData.video !== ""
-                                    anchors.right: parent.right
-                                    anchors.bottom: parent.bottom
-                                    anchors.margins: 6
-                                    width: 24
-                                    height: 24
-                                    radius: 12
-                                    color: "#a6101114"
-                                    Label { anchors.centerIn: parent; text: "▶"; font.pixelSize: 11; color: "white" }
-                                }
-                                HoverHandler { id: discoverHover }
-                                TapHandler { onTapped: { window.previewLens = modelData; lensPreview.open() } }
-                            }
-                            Label {
-                                x: 6
-                                y: discoverTile.y + discoverTile.height + 2
-                                width: parent.width - 12
-                                text: modelData.name
-                                elide: Text.ElideRight
-                                font.pixelSize: 12
-                                font.weight: Font.DemiBold
-                                color: window.ink
-                            }
-                            Label {
-                                x: 6
-                                y: discoverTile.y + discoverTile.height + 16
-                                width: parent.width - 12
-                                text: modelData.creator
-                                elide: Text.ElideRight
                                 font.pixelSize: 11
-                                color: window.quiet
+                                text: backend.resourceStatus
+                            }
+                            Button2 {
+                                primary: !backend.fetchingResources
+                                text: backend.fetchingResources ? qsTr("Arrêter") : qsTr("Télécharger")
+                                onClicked: backend.fetchingResources ? backend.cancelLensResources() : backend.fetchLensResources()
                             }
                         }
+                    }
+
+                    SectionHead { text: qsTr("Télécommande OSC") }
+                    Card {
                         Label {
-                            anchors.centerIn: parent
-                            visible: discoverGrid.count === 0
-                            width: parent.width - 40
-                            horizontalAlignment: Text.AlignHCenter
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            text: backend.oscStatus
+                            color: backend.oscStatus.indexOf("OSC actif") === 0 ? window.good : window.warn
+                            font.pixelSize: 12
+                        }
+                        Row {
+                            spacing: 10
+                            Label { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Port"); color: window.ink }
+                            SpinBox {
+                                id: oscPortBox
+                                from: 0
+                                to: 65535
+                                editable: true
+                                value: backend.oscPortSetting
+                                textFromValue: (v, locale) => String(v)
+                                valueFromText: (text, locale) => parseInt(text) || 0
+                            }
+                        }
+                        Toggle {
+                            id: oscRemoteToggle
+                            text: qsTr("Accepter les autres appareils du réseau")
+                            detail: qsTr("Pour piloter depuis un téléphone ou un autre PC. Sinon, seulement depuis ce PC.")
+                            checked: backend.oscRemote
+                            onToggled: on => checked = on
+                        }
+                        Row {
+                            spacing: 8
+                            Button2 {
+                                primary: true
+                                text: qsTr("Appliquer")
+                                onClicked: backend.setOsc(oscPortBox.value, oscRemoteToggle.checked)
+                            }
+                            Button2 { text: qsTr("Ouvrir favorites.json"); onClicked: backend.openFavoritesFolder() }
+                        }
+                        Label {
+                            width: parent.width
                             wrapMode: Text.Wrap
                             color: window.quiet
-                            text: backend.discover.busy ? qsTr("Looking…") : qsTr("Search Jaku's Lens archive for a Lens, or pick a shelf.")
+                            font.pixelSize: 11
+                            text: qsTr("Mêmes adresses que ton contrôleur Snap Camera : /snapcam/favorite/<numéro>, /snapcam/lens, /snapcam/clear, /snapcam/random, /snapcam/next, /snapcam/previous. Port 0 = OSC coupé.")
                         }
                     }
-                }
 
-                ColumnLayout {
-                    visible: !window.atHome && !window.atEffects && !window.discovering
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 4
+                    SectionHead { text: qsTr("Démarrage") }
+                    Card {
+                        Toggle {
+                            text: qsTr("Démarrer la fenêtre réduite")
+                            checked: backend.startMinimized
+                            onToggled: on => backend.startMinimized = on
+                        }
+                    }
                     Label {
-                        visible: window.searching
-                        leftPadding: 4
-                        text: window.shownLenses.length === 1 ? qsTr("1 Lens found. Enter puts it on.")
-                              : window.shownLenses.length > 0 ? qsTr("%1 found. Enter puts the first one on.").arg(window.shownLenses.length) : ""
-                        font.pixelSize: 12
-                        color: window.quiet
-                    }
-                    GridView {
-                        id: grid
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        cellWidth: Math.floor(width / (width >= 330 ? 3 : 2))
-                        cellHeight: cellWidth + 30
-                        model: window.shownLenses
-                        cacheBuffer: 600
-                        activeFocusOnTab: true
-                        keyNavigationEnabled: true
-                        highlightFollowsCurrentItem: true
-                        highlight: null
-                        onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) currentIndex = 0
-                        Keys.onReturnPressed: if (currentIndex >= 0) window.wear(window.shownLenses[currentIndex])
-                        Keys.onSpacePressed: if (currentIndex >= 0) window.wear(window.shownLenses[currentIndex])
-                        Keys.onEscapePressed: search.forceActiveFocus()
-                        ScrollBar.vertical: ScrollBar {}
-                        delegate: LensTile {
-                            required property var modelData
-                            lens: modelData
-                            side: grid.cellWidth
-                            marked: grid.activeFocus && GridView.isCurrentItem
-                        }
-                        Label {
-                            anchors.centerIn: parent
-                            visible: grid.count === 0
-                            width: parent.width - 40
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.Wrap
-                            color: window.quiet
-                            text: window.searching ? qsTr("No Lens is called “%1”, and no creator is either.").arg(search.text.trim())
-                                  : window.tab === "favorites" ? qsTr("No favorites yet. Star a Lens to keep it here.")
-                                  : qsTr("No Lenses of this kind.")
-                        }
+                        topPadding: 8
+                        text: qsTr("SnapKam %1").arg(backend.appVersion)
+                        color: window.faint
+                        font.pixelSize: 11
                     }
                 }
             }
         }
     }
 
-    Popup {
-        id: lensPreview
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        width: Math.min(460, window.width - 48)
-        padding: 0
-        property var lens: window.previewLens
-        background: Rectangle { color: window.panel; radius: 16; border.width: 1; border.color: window.line }
-        contentItem: ColumnLayout {
-            spacing: 0
-            Item {
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.round(width * 9 / 16)
-                Image {
-                    anchors.fill: parent
-                    source: lensPreview.lens ? (lensPreview.lens.icon.length > 0 ? lensPreview.lens.icon : lensPreview.lens.poster) : ""
-                    asynchronous: true
-                    fillMode: Image.PreserveAspectCrop
-                }
-                Image {
-                    anchors.fill: parent
-                    source: lensPreview.lens ? lensPreview.lens.poster : ""
-                    asynchronous: true
-                    fillMode: Image.PreserveAspectCrop
-                    visible: status === Image.Ready
-                }
-            }
-            ColumnLayout {
-                Layout.margins: 14
-                spacing: 6
-                Label {
-                    Layout.fillWidth: true
-                    text: lensPreview.lens ? lensPreview.lens.name : ""
-                    elide: Text.ElideRight
-                    font.pixelSize: 17
-                    font.weight: Font.DemiBold
-                    color: window.ink
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: lensPreview.lens ? lensPreview.lens.creator : ""
-                    elide: Text.ElideRight
-                    color: window.quiet
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: qsTr("From Snapchat's Lens archive, through Jaku.")
-                    font.pixelSize: 11
-                    color: window.quiet
-                }
-                RowLayout {
-                    spacing: 8
-                    Chip {
-                        text: qsTr("Import")
-                        selected: true
-                        implicitHeight: 34
-                        enabled: !backend.importing && lensPreview.lens !== null
-                        onClicked: {
-                            backend.importJakuLens(lensPreview.lens)
-                            lensPreview.close()
-                        }
-                    }
-                    Chip {
-                        text: qsTr("Close")
-                        implicitHeight: 34
-                        onClicked: lensPreview.close()
-                    }
-                }
-            }
+    // ---- Menus and dialogs ----
+    Menu {
+        id: lensMenu
+        property var lens: null
+        MenuItem {
+            text: lensMenu.lens && lensMenu.lens.path === backend.lensPath ? qsTr("Retirer") : qsTr("Porter")
+            onTriggered: window.wear(lensMenu.lens)
+        }
+        MenuItem {
+            text: lensMenu.lens && backend.favoriteIds.indexOf(lensMenu.lens.id) >= 0 ? qsTr("Retirer des favoris") : qsTr("Ajouter aux favoris")
+            onTriggered: backend.toggleFavorite(lensMenu.lens.id)
+        }
+        MenuItem {
+            text: qsTr("Renommer…")
+            onTriggered: { renameField.text = lensMenu.lens.named ? lensMenu.lens.name : ""; renameDialog.lens = lensMenu.lens; renameDialog.open() }
+        }
+        MenuItem {
+            text: qsTr("Refaire la vignette")
+            enabled: lensMenu.lens && lensMenu.lens.path === backend.lensPath
+            onTriggered: backend.takeThumbnail()
         }
     }
-
     Dialog {
-        id: removeLensDialog
+        id: renameDialog
+        property var lens: null
         anchors.centerIn: parent
-        title: qsTr("Remove Lens")
         modal: true
-        standardButtons: Dialog.NoButton
-        property var lens: window.removingLens
-        ColumnLayout {
-            spacing: 10
-            Label {
-                width: 360
-                wrapMode: Text.Wrap
-                text: qsTr("Remove “%1” from your library? Its archive and picture are deleted. You can find it again in Discover.").arg(removeLensDialog.lens ? removeLensDialog.lens.name : "")
-            }
-            RowLayout {
-                spacing: 8
-                Chip {
-                    text: qsTr("Remove")
-                    selected: true
-                    implicitHeight: 34
-                    onClicked: {
-                        if (removeLensDialog.lens)
-                            backend.removeLens(removeLensDialog.lens.id)
-                        removeLensDialog.close()
-                    }
-                }
-                Chip {
-                    text: qsTr("Cancel")
-                    implicitHeight: 34
-                    onClicked: removeLensDialog.close()
-                }
-            }
+        title: qsTr("Renommer la Lens #%1").arg(lens ? lens.id : "")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: renameField.forceActiveFocus()
+        onAccepted: backend.renameLens(lens.id, renameField.text)
+        TextField {
+            id: renameField
+            width: 360
+            placeholderText: qsTr("Nom (vide = nom d’origine)")
+            selectByMouse: true
+            onAccepted: renameDialog.accept()
         }
     }
-
+    FolderDialog {
+        id: folderDialog
+        title: qsTr("Dossier cache\\lenses de Snap Camera")
+        onAccepted: backend.setLensFolder(selectedFolder)
+    }
     FileDialog {
         id: photoDialog
-        title: qsTr("Choose a photo for this Lens")
+        title: qsTr("Choisir une photo pour cette Lens")
         nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.webp *.bmp)")]
         onAccepted: backend.chooseLensPhoto(selectedFile)
     }
-
-    FileDialog {
-        id: lensDialog
-        objectName: "lensDialog"
-        title: qsTr("Import Snapchat Lens archive")
-        nameFilters: [qsTr("Snapchat Lens archives (*.zip *.asset)"), qsTr("All files (*)")]
-        onAccepted: backend.importLens(selectedFile)
-    }
-
-    // The Snap Camera OSC controller's favorites.json, or any JSON list of Lens ids.
-    FileDialog {
-        id: snapFavoritesDialog
-        title: qsTr("Import Snap Camera favorites")
-        nameFilters: [qsTr("Favorites lists (*.json)"), qsTr("All files (*)")]
-        onAccepted: backend.importSnapFavorites(selectedFile)
-    }
-
-    Dialog {
-        id: linkDialog
-        anchors.centerIn: parent
-        title: qsTr("Import from Snapchat")
-        modal: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        onOpened: lensLink.forceActiveFocus()
-        onAccepted: backend.importLens(lensLink.text.trim())
-
-        TextField {
-            id: lensLink
-            width: 380
-            placeholderText: qsTr("Snapchat Lens share link")
-            Accessible.name: placeholderText
-            onAccepted: linkDialog.accept()
-        }
-    }
-
     Dialog {
         id: deviceDialog
         anchors.centerIn: parent
-        title: qsTr("Virtual camera device")
+        title: qsTr("Périphérique de caméra virtuelle")
         modal: true
         standardButtons: Dialog.Close
         ColumnLayout {
             spacing: 10
-            Label {
-                text: backend.outputDevices.length > 0
-                      ? qsTr("Other apps see this device as a camera. It has to be one that no other program is writing to.")
-                      : qsTr("No virtual camera device was found on this computer.")
-                wrapMode: Text.Wrap
-                Layout.preferredWidth: 440
-                opacity: 0.85
-            }
             ComboBox {
                 visible: backend.outputDevices.length > 0
-                Layout.fillWidth: true
+                Layout.preferredWidth: 420
                 model: backend.outputDeviceNames
                 currentIndex: Math.max(0, backend.outputDevices.indexOf(backend.outputDevice))
                 onActivated: backend.outputDevice = backend.outputDevices[currentIndex]
-                Accessible.name: qsTr("Loopback output device")
             }
             Label {
-                text: qsTr("To make a device just for SnapKam, run this in a terminal, then open this dialog again:")
+                Layout.preferredWidth: 420
                 wrapMode: Text.Wrap
-                Layout.preferredWidth: 440
-                opacity: 0.85
+                text: qsTr("Pour créer un périphérique pour SnapKam :")
             }
             TextArea {
-                Layout.fillWidth: true
+                Layout.preferredWidth: 420
                 readOnly: true
                 selectByMouse: true
                 font.family: "monospace"
@@ -2059,59 +1195,18 @@ ApplicationWindow {
     }
 
     Shortcut { sequences: [StandardKey.Quit]; onActivated: Qt.quit() }
-    Shortcut {
-        sequences: [StandardKey.Find]
-        onActivated: { window.browserShown = true; search.forceActiveFocus() }
-    }
+    Shortcut { sequences: [StandardKey.Find]; onActivated: { window.page = "lenses"; search.forceActiveFocus() } }
     Shortcut { sequence: "Ctrl+R"; onActivated: window.surprise() }
-    Shortcut { sequence: "Ctrl+B"; onActivated: window.browserShown = !window.browserShown }
     Connections {
         target: backend
         function onPhotoRequested() { photoDialog.open() }
     }
-    Connections {
-        target: backend
-        function onLensesChanged() {
-            if (window.picks.length === 0) window.shuffle()
-            if (backend.lenses.length === 0 && window.tab !== "discover" && startTab === "")
-                window.tab = "discover"
-        }
-    }
-    Connections {
-        target: backend.discover
-        function onResultsChanged() {
-            if (window.pendingDiscoverAction.length === 0 || backend.discover.results.length === 0)
-                return
-            const lens = backend.discover.results[0]
-            const action = window.pendingDiscoverAction
-            window.pendingDiscoverAction = ""
-            if (action === "preview") {
-                window.previewLens = lens
-                lensPreview.open()
-            } else if (action === "import") {
-                backend.importJakuLens(lens)
-            }
-        }
-    }
     Component.onCompleted: {
         backend.attach(preview.videoSink)
-        window.sourceIndex = !startWithPattern && backend.sources.length > 1 ? 1 : 0
+        window.sourceIndex = startWithPattern ? 0 : backend.autoCamera ? backend.startSource() : (backend.sources.length > 1 ? 1 : 0)
         backend.selectSource(window.sourceIndex)
         backend.restoreLastLens()
-        shuffle()
         if (startTab !== "")
-            window.tab = startTab
-        else if (backend.lenses.length === 0)
-            window.tab = "discover"
-        if (discoverQuery !== "") {
-            window.tab = "discover"
-            search.text = discoverQuery
-            backend.discover.search(discoverQuery)
-        }
-        if (window.tab === "discover" && !window.discoverStarted) {
-            window.discoverStarted = true
-            backend.discover.loadCategories()
-            backend.discover.top()
-        }
+            window.page = startTab
     }
 }

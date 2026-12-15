@@ -4,6 +4,14 @@
 
 <h1 align="center">SnapKam</h1>
 
+> **Cette version** est faite pour le stream : elle lit les Lenses directement dans le cache de
+> Snap Camera (`cache\lenses`), se pilote en OSC comme le contrôleur Snap Camera (voir
+> [OSC.md](OSC.md)), et réduit le travail du processeur : image de la caméra convertie et
+> réduite en une seule passe, résolution de travail et images par seconde réglables, aperçu
+> coupable. Interface en français : Lenses, Effets, Réglages.
+>
+> ![SnapKam : Lenses du cache Snap Camera](docs/screenshots/cache-lenses.png)
+
 <p align="center">
   Lenses and live effects for your camera on Linux and Windows.<br>
   Wear a Lens, stack glitch effects on yourself or your background, and send the result to any video call as a virtual camera.

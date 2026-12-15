@@ -3,12 +3,12 @@
 SnapKam listens for OSC over UDP on `127.0.0.1:9010`, the same port and
 addresses as the Snap Camera OSC controller, so Streamer.bot, TouchOSC,
 Companion, a Stream Deck plugin or any other OSC sender keeps working
-unchanged. The menu (**⋮**) shows whether it is listening.
+unchanged. **Réglages → Télécommande OSC** shows whether it is listening, and sets the port.
 
 ## Lenses
 
-A Lens is named by its id: the Snap Camera Lens id, which is also the id in
-SnapKam's library. Any Lens in the library can be worn, not only favorites.
+A Lens is named by its id: the Snap Camera Lens id, which is also the name of its
+folder in Snap Camera's `cache\lenses`. Any Lens in that folder can be worn, not only favorites.
 
 | Address | Arguments | Does |
 |---|---|---|
@@ -71,11 +71,11 @@ controller's format, for senders that build their buttons from it:
 
 ## Coming from Snap Camera
 
-**⋮ → Import Snap Camera favorites…** takes the controller's `favorites.json` (or any
-JSON list of Lens ids), downloads the Lenses the library does not have from Jaku's
-archive, and stars them all, keeping their order. Lenses the archive does not have
-are listed in the message. Close the old controller first: only one program can
-listen on port 9010.
+SnapKam reads the Lenses straight from Snap Camera's cache folder
+(`D:\Programmes\Snap Camera\Snap Camera\cache\lenses` by default; **Réglages → Lenses**
+changes it). The names and the favorites come from the controller's `favorites.json`
+beside the Snap Camera folder, the first time. Close the old controller first: only one
+program can listen on port 9010.
 
 ## Options
 
@@ -83,7 +83,7 @@ listen on port 9010.
 |---|---|
 | `--osc-port N` | Listens on port N (0 turns OSC off). The saved default is `osc/port` in the settings, else 9010. |
 | `--osc-host ADDRESS` | Listens on that address. `0.0.0.0` takes messages from other computers too; the default is `127.0.0.1`, this computer only. |
-| `--no-lens` | Starts without a Lens, whatever was on last time. **⋮ → Start without a Lens** does the same for every start. |
+| `--no-lens` | Starts without a Lens, whatever was on last time. **Réglages → Démarrer sans Lens** does the same for every start. |
 | `--minimized` | Starts with the window minimized. |
 
 For example, a shortcut whose target is

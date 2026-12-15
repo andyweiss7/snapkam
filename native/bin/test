@@ -28,6 +28,8 @@ native_dir=$(cd "$(dirname "$0")/.." && pwd)
         $(pkg-config --cflags --libs Qt6Core) -o build/pipehelper-test
     c++ -std=c++17 -fPIC -Wall -Wextra -Isrc tests/oscserver_test.cpp src/oscserver.cpp \
         $(pkg-config --cflags --libs Qt6Network) -o build/oscserver-test
+    c++ -std=c++17 -fPIC -O1 -Wall -Wextra -Isrc tests/cameraframe_test.cpp src/cameraframe.cpp \
+        $(pkg-config --cflags --libs Qt6Multimedia Qt6Gui) -o build/cameraframe-test
     c++ -std=c++17 -fPIC -Wall -Wextra -Isrc tests/platformpaths_test.cpp src/platformpaths.cpp \
         $(pkg-config --cflags --libs Qt6Core) -o build/platformpaths-test
     c++ -std=c++17 -fPIC -Wall -Wextra -Isrc tests/resourcefetch_test.cpp src/resourcefetch.cpp \
@@ -93,6 +95,7 @@ native_dir=$(cd "$(dirname "$0")/.." && pwd)
 "$native_dir/build/facetrack-test"
 "$native_dir/build/pipehelper-test"
 "$native_dir/build/oscserver-test"
+"$native_dir/build/cameraframe-test"
 "$native_dir/build/platformpaths-test"
 "$native_dir/build/resourcefetch-test"
 "$native_dir/build/lensmesh-test"

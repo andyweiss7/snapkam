@@ -6,6 +6,9 @@
 
 QImage prepareCameraFrame(const QImage &source, QSize size, bool cropToFill)
 {
+    // The camera path already delivers frames at the working size: nothing to redo.
+    if (source.size() == size && source.format() == QImage::Format_RGBA8888)
+        return source;
     QImage frame(size, QImage::Format_RGBA8888);
     frame.fill(Qt::black);
     const auto mode = cropToFill ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio;
