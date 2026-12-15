@@ -97,6 +97,7 @@ struct LensImageEffect {
     // it, 1 covers the rectangle and overflows, 0 fits inside, 3 and 4 fit its
     // height or width and let the other side overflow.
     int textureStretch = 2;
+    bool frameShaped = false; // the texture has the frame's shape (camera, screen, render target)
     QSize textureSize; // of the main texture; empty when it is frame-sized
     // Set when a RectangleSetter on the object lays it over a face's crop square
     // (Provider.FaceCropTextureProvider): the face, and the square's settings. The renderer

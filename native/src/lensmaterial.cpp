@@ -1915,7 +1915,13 @@ void collectImages(const QByteArray &zip, const Assets &assets, const QJsonArray
                         effect.textureSize = pictureSize;
                     }
                     // A pass with no texture at all has nothing to keep the shape of.
-                    else if (stretch != 2 && !(frameSized && fullScreen) && !pass.textures.isEmpty()) {
+                    else if ((stretch == 0 || stretch == 1 || stretch == 3 || stretch == 4) && !(frameSized && fullScreen) &&
+                             !pass.textures.isEmpty()) {
+                        // No picture of its own: the texture is the camera, the screen or a render
+                        // target, which have the frame's shape (imageMesh uses the frame's size).
+                        effect.textureStretch = stretch;
+                        effect.frameShaped = true;
+                    } else if (stretch != 2 && !(frameSized && fullScreen) && !pass.textures.isEmpty()) {
                         effect.problem = QStringLiteral("Image stretch mode %1 is not supported.").arg(stretch);
                         effect.passes.clear();
                         break;
@@ -2979,14 +2985,16 @@ GpuMesh imageMesh(const LensImageEffect &effect, QSize frame)
         else
             cutU = (1 - box / shape) / 2;
     } else
-    if (effect.textureStretch != 2 && !effect.textureSize.isEmpty() && !frame.isEmpty() && !r.isEmpty()) {
+    if (effect.textureStretch != 2 && (!effect.textureSize.isEmpty() || effect.frameShaped) && !frame.isEmpty() &&
+        !r.isEmpty()) {
+        const QSize size = effect.textureSize.isEmpty() ? frame : effect.textureSize;
         // Keep the texture's shape, about the rectangle's center. Mode 1 covers the
         // rectangle and overflows it: checked against the original client with a
         // 1080x1920 vignette on a 16:9 frame (Lens 53429930876; fitting inside or
         // stretching were both clearly worse). Mode 0 is taken to fit inside; no
         // reference has exercised it.
         const double width = r.width() * frame.width(), height = r.height() * frame.height();
-        const double shape = double(effect.textureSize.width()) / effect.textureSize.height();
+        const double shape = double(size.width()) / size.height();
         double w, h;
         if (effect.textureStretch == 3) {
             // FitHeight: the rectangle's height, the width from the picture's shape.
