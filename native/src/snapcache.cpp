@@ -198,6 +198,8 @@ SnapCacheFinds readSnapCache(const QStringList &roots, const QString &skip, cons
         }
     }
 
+    if (thumbnailDir.isEmpty()) // names only: no pictures wanted
+        return finds;
     QDir().mkpath(thumbnailDir);
     for (const QString &id : wanted) {
         const QString target = QDir(thumbnailDir).filePath(id + ".jpg");

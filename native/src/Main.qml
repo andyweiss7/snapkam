@@ -959,7 +959,7 @@ ApplicationWindow {
                         required property var modelData
                         readonly property bool current: modelData.path === backend.lensPath
                         readonly property bool favorite: backend.favoriteIds.indexOf(modelData.id) >= 0
-                        readonly property bool pictured: modelData.thumbnail.length > 0
+                        readonly property bool pictured: false
                         readonly property bool broken: backend.brokenIds.indexOf(modelData.id) >= 0
                         readonly property real tint: window.hue(modelData.id)
                         width: grid.cellWidth
@@ -990,15 +990,6 @@ ApplicationWindow {
                                 font.pixelSize: 30
                                 font.weight: Font.Black
                                 color: Qt.hsla(tile.tint, 0.7, 0.85, 0.9)
-                            }
-                            Image {
-                                anchors.fill: parent
-                                visible: tile.pictured
-                                source: tile.modelData.thumbnail
-                                asynchronous: true
-                                fillMode: Image.PreserveAspectCrop
-                                sourceSize.width: 240
-                                sourceSize.height: 240
                             }
                             // The name, always, over a dark fade at the bottom.
                             Rectangle {
@@ -1505,7 +1496,7 @@ ApplicationWindow {
                                 wrapMode: Text.Wrap
                                 color: window.quiet
                                 font.pixelSize: 11
-                                text: qsTr("Sit in front of the camera. Each Lens is tried on its own: the ones that crash get marked, and the ones without a picture get a thumbnail.")
+                                text: qsTr("Sit in front of the camera. Each Lens is tried on its own: the ones that crash get marked.")
                             }
                             ProgressBar {
                                 width: parent.width
@@ -1610,11 +1601,6 @@ ApplicationWindow {
             height: visible ? implicitHeight : 0
             text: qsTr("Remove this imported Lens")
             onTriggered: backend.removeImportedLens(lensMenu.lens.id)
-        }
-        MenuItem {
-            text: qsTr("Retake the thumbnail")
-            enabled: lensMenu.lens !== null && lensMenu.lens.path === backend.lensPath
-            onTriggered: backend.takeThumbnail()
         }
     }
     Dialog {

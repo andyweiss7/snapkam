@@ -58,6 +58,8 @@
 #include <QRegularExpression>
 #include <QDateTime>
 #include <QDirIterator>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QApplication>
 #include <QSystemTrayIcon>
 #include <QMenu>
@@ -245,19 +247,7 @@ public:
         maxFpsValue = std::clamp(settings.value("video/maxFps", 0).toInt(), 0, 60);
         mirrorValue = settings.value("video/mirror", false).toBool();
         previewOn = settings.value("video/preview", true).toBool();
-        // A Lens worn for the first time gets its picture in the grid from the picture going out.
-        thumbnailTimer.setSingleShot(true);
-        thumbnailTimer.setInterval(2500);
-        connect(&thumbnailTimer, &QTimer::timeout, this, [this] {
-            const QString id = activeLensId();
-            if (!id.isEmpty() && !QFile::exists(QDir(Paths::userRuntime()).filePath("lens-thumbnails/" + id + ".jpg")))
-                takeThumbnail();
-        });
-        connect(this, &CameraController::lensChanged, this, [this] {
-            if (!activePath.isEmpty())
-                thumbnailTimer.start();
-            wornSafely.start();
-        });
+        connect(this, &CameraController::lensChanged, this, [this] { wornSafely.start(); });
         wornSafely.setSingleShot(true);
         wornSafely.setInterval(8000);
         connect(&wornSafely, &QTimer::timeout, this, [this] { settings.remove("lensCheck/wearing"); });
@@ -1509,7 +1499,7 @@ public: // public: the Q_INVOKABLE functions below are called from the window (Q
     // Names other tools gave the Lenses: the Snap Camera OSC controller's favorites.json (beside the
     // Snap Camera folder), and any favorites.json in the cache folder's parents.
     // Names and pictures Snap Camera left in its folders (snapcache.h), read once in the background
-    // at launch: the pictures become the Lenses' thumbnails, the names their names.
+    // at launch: the names become the Lenses' names (the pictures are not used).
     QHash<QString, QString> snapCacheNames;
     QFutureWatcher<SnapCacheFinds> snapCacheRead;
     void readSnapCacheInBackground()
@@ -1530,9 +1520,9 @@ public: // public: the Q_INVOKABLE functions below are called from the window (Q
         QStringList wanted;
         for (const QVariant &entry : std::as_const(catalog))
             wanted << entry.toMap().value("id").toString();
-        const QString thumbnails = QDir(Paths::userRuntime()).filePath("lens-thumbnails");
-        snapCacheRead.setFuture(QtConcurrent::run([roots, skip = folder.path(), thumbnails, wanted] {
-            return readSnapCache(roots, skip, thumbnails, wanted);
+        // Names only: the Lenses show no pictures.
+        snapCacheRead.setFuture(QtConcurrent::run([roots, skip = folder.path(), wanted] {
+            return readSnapCache(roots, skip, QString(), wanted);
         }));
     }
     QHash<QString, QString> knownLensNames(const QDir &folder, QStringList *order) const
@@ -1593,17 +1583,13 @@ public: // public: the Q_INVOKABLE functions below are called from the window (Q
             QString name = settings.value(id).toString().trimmed();
             if (name.isEmpty())
                 name = found.value(id);
-            const QString thumbnail = runtime.filePath("lens-thumbnails/" + id + ".jpg");
             const QVariantMap entry{
                 {"id", id},
                 {"name", name.isEmpty() ? tr("Lens %1").arg(id) : name},
                 {"named", !name.isEmpty()},
                 {"creator", QString()},
                 {"path", path},
-                {"thumbnail", QFile::exists(thumbnail)
-                                  ? QUrl::fromLocalFile(thumbnail).toString() + "?v=" +
-                                        QString::number(QFileInfo(thumbnail).lastModified().toSecsSinceEpoch())
-                                  : QString()},
+                {"thumbnail", QString()}, // no preview pictures
                 {"tags", QStringList()},
                 {"complete", true},
                 {"imported", place == importedLensFolder()},
@@ -1751,24 +1737,9 @@ public: // public: the Q_INVOKABLE functions below are called from the window (Q
                 markBroken(id, true);
                 fprintf(stderr, "lens check: %s failed (exit %d%s): %s\n", qPrintable(id), code,
                         status == QProcess::CrashExit ? ", crashed or stopped" : "", said.right(300).constData());
-            } else {
-                const QString thumbnail = QDir(Paths::userRuntime()).filePath("lens-thumbnails/" + id + ".jpg");
-                if (!QFile::exists(thumbnail)) {
-                    const QImage picture(drawn);
-                    if (!picture.isNull()) {
-                        const int side = std::min(picture.width(), picture.height());
-                        QDir(Paths::userRuntime()).mkpath("lens-thumbnails");
-                        picture.copy((picture.width() - side) / 2, (picture.height() - side) / 2, side, side)
-                            .scaled(256, 256, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-                            .convertToFormat(QImage::Format_RGB888)
-                            .save(thumbnail, "JPG", 85);
-                    }
-                }
             }
             QFile::remove(drawn);
             ++checkDone;
-            if (checkDone % 10 == 0)
-                readCatalog(); // the new pictures show as the check goes
             checkStatusText = tr("Checking: %1 of %2 · %3 crash").arg(checkDone).arg(checkTotal).arg(checkFailed);
             emit checkChanged();
             checkNext();
@@ -1777,22 +1748,6 @@ public: // public: the Q_INVOKABLE functions below are called from the window (Q
         limit->start(30000); // a Lens that takes longer than this hangs
     }
 
-
-    // A picture for the Lens being worn, from the picture going out: its middle square.
-    Q_INVOKABLE void takeThumbnail()
-    {
-        const QString id = activeLensId();
-        if (id.isEmpty() || lastFrame.isNull())
-            return;
-        const int side = std::min(lastFrame.width(), lastFrame.height());
-        const QImage square = lastFrame.copy((lastFrame.width() - side) / 2, (lastFrame.height() - side) / 2, side, side)
-                                  .scaled(256, 256, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-                                  .convertToFormat(QImage::Format_RGB888);
-        const QDir runtime(Paths::userRuntime());
-        runtime.mkpath("lens-thumbnails");
-        if (square.save(runtime.filePath("lens-thumbnails/" + id + ".jpg"), "JPG", 85))
-            readCatalog();
-    }
 
     void readTheme()
     {
@@ -1918,8 +1873,7 @@ public: // public: the Q_INVOKABLE functions below are called from the window (Q
     QImage pendingFrame;
     QVideoFrame pendingVideo;
     QString cameraFormatText;
-    QImage lastFrame; // the last picture sent out, for Lens thumbnails
-    QTimer thumbnailTimer;
+    QImage lastFrame; // the last picture sent out, for the Lens check
     // Checking every Lens (startLensCheck): those still to try, the ones being tried now.
     QStringList checkQueue;
     QList<QProcess *> checkers;
@@ -2470,8 +2424,13 @@ int main(int argc, char **argv)
             || QByteArrayView(argv[i]).startsWith("--import-to-catalog=")
             || QByteArrayView(argv[i]) == "--import-lens"
             || QByteArrayView(argv[i]).startsWith("--import-lens=")
-            || QByteArrayView(argv[i]) == "--serve-frames")
+            || QByteArrayView(argv[i]) == "--serve-frames") {
+#ifndef Q_OS_WIN
+            // No window is opened. On Windows the "windows" platform (the only one installed) does the
+            // same job: asking there for "offscreen" stopped these runs with "no Qt platform plugin".
             qputenv("QT_QPA_PLATFORM", "offscreen");
+#endif
+        }
     // QApplication rather than QGuiApplication: the icon by the clock (QSystemTrayIcon) needs it.
     QApplication app(argc, argv);
     app.setApplicationDisplayName("ANDY Cam");
@@ -2491,6 +2450,12 @@ int main(int argc, char **argv)
             for (const QString &key : keys)
                 current.setValue(key, earlier.value(key));
             current.sync();
+        }
+        // The Lens check of earlier versions could not start its test runs on Windows, and marked
+        // Lenses as crashing that never had a chance: those marks go, once.
+        if (!current.value("lensCheck/cleared2").toBool()) {
+            current.remove("lensCheck/broken");
+            current.setValue("lensCheck/cleared2", true);
         }
     }
     QCommandLineParser parser;
@@ -3000,6 +2965,28 @@ int main(int argc, char **argv)
         }
         return 0;
     }
+    // One ANDY Cam at a time: a second start shows the window of the one already running, and ends.
+    const QString instanceName = QStringLiteral("ANDY Cam - %1").arg(qEnvironmentVariable(
+#ifdef Q_OS_WIN
+        "USERNAME"
+#else
+        "USER"
+#endif
+        ));
+    {
+        QLocalSocket running;
+        running.connectToServer(instanceName);
+        if (running.waitForConnected(500)) {
+            running.write("show\n");
+            running.waitForBytesWritten(500);
+            running.disconnectFromServer();
+            return 0;
+        }
+    }
+    QLocalServer instance;
+    QLocalServer::removeServer(instanceName); // left behind by a run that crashed
+    instance.setSocketOptions(QLocalServer::UserAccessOption);
+    instance.listen(instanceName);
     CameraController controller(std::move(initialRenderer), parser.value("lens-archive"),
                                 parser.value("face-model"), parser.value("core-resources"),
                                 parser.value("color-mask"));
@@ -3040,6 +3027,17 @@ int main(int argc, char **argv)
     // The icon by the clock: a click shows or hides the window, its menu turns the virtual camera
     // on or off and quits. With it, the window's cross and "start minimized" put the window there.
     auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QObject::connect(&instance, &QLocalServer::newConnection, &instance, [&instance, mainWindow] {
+        while (QLocalSocket *other = instance.nextPendingConnection())
+            QObject::connect(other, &QLocalSocket::disconnected, other, &QObject::deleteLater);
+        if (mainWindow) {
+            mainWindow->show();
+            if (mainWindow->windowState() & Qt::WindowMinimized)
+                mainWindow->showNormal();
+            mainWindow->raise();
+            mainWindow->requestActivate();
+        }
+    });
     std::unique_ptr<QSystemTrayIcon> tray;
     std::unique_ptr<QMenu> trayMenu;
     if (CameraController::trayAvailable() && mainWindow && screenshot.isEmpty()) {
