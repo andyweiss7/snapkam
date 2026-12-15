@@ -15,7 +15,9 @@ DEFINE_GUID(CLSID_SnapKamCamera, 0x6b2a47b0, 0x5c1e, 0x4f43, 0x9c, 0x38, 0x2d, 0
 
 namespace {
 
-const wchar_t filterName[] = L"SnapKam";
+const wchar_t filterName[] = L"ANDY Cam";
+// The camera's name before the program became ANDY Cam: taken out of the list too.
+const wchar_t oldFilterName[] = L"SnapKam";
 
 const AMOVIESETUP_MEDIATYPE pinTypes[] = {{&MEDIATYPE_Video, &MEDIASUBTYPE_NULL}};
 
@@ -48,6 +50,7 @@ HRESULT listAsCamera(bool add)
     hr = CoCreateInstance(CLSID_FilterMapper2, nullptr, CLSCTX_INPROC_SERVER, IID_IFilterMapper2,
                           reinterpret_cast<void **>(&mapper));
     if (SUCCEEDED(hr)) {
+        mapper->UnregisterFilter(&CLSID_VideoInputDeviceCategory, oldFilterName, CLSID_SnapKamCamera);
         mapper->UnregisterFilter(&CLSID_VideoInputDeviceCategory, filterName, CLSID_SnapKamCamera);
         if (add)
             hr = mapper->RegisterFilter(CLSID_SnapKamCamera, filterName, nullptr, &CLSID_VideoInputDeviceCategory,

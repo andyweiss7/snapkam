@@ -1,4 +1,4 @@
-# Builds SnapKam for Windows, checks it on Windows, and makes SnapKam-Setup.exe.
+# Builds SnapKam for Windows, checks it on Windows, and makes ANDY-Cam-Setup.exe.
 # The installer is attached to every run (Actions, the run, Artifacts). A tag
 # such as v0.2.0 publishes it as a GitHub Release of that tag, and every push
 # to main or the Windows port branch replaces the "latest-build" prerelease.
@@ -88,7 +88,7 @@ jobs:
       - name: Install SnapKam silently
         shell: pwsh
         run: |
-          $setup = Start-Process dist\SnapKam-Setup.exe -ArgumentList '/S' -Wait -PassThru
+          $setup = Start-Process dist\ANDY-Cam-Setup.exe -ArgumentList '/S' -Wait -PassThru
           if ($setup.ExitCode) { throw "the installer returned $($setup.ExitCode)" }
           $installed = "$env:ProgramFiles\SnapKam"
           foreach ($file in 'snapkam.exe', 'snapkam-camera64.dll', 'snapkam-camera32.dll', 'innoextract.exe',
@@ -172,8 +172,8 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: SnapKam-Setup
-          path: dist/SnapKam-Setup.exe
+          name: ANDY-Cam-Setup
+          path: dist/ANDY-Cam-Setup.exe
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
@@ -187,11 +187,11 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') && steps.smoke.outcome == 'success'
         uses: softprops/action-gh-release@v3
         with:
-          files: dist/SnapKam-Setup.exe
+          files: dist/ANDY-Cam-Setup.exe
           generate_release_notes: true
 
       # One download link that always holds the newest build that passed:
-      # .../releases/download/latest-build/SnapKam-Setup.exe
+      # .../releases/download/latest-build/ANDY-Cam-Setup.exe
       # The tag is made with the workflow's own token, so it starts no new run.
       - name: Replace the latest-build prerelease
         if: >-
@@ -202,6 +202,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest-build --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
-          gh release create latest-build dist/SnapKam-Setup.exe --repo "$GITHUB_REPOSITORY" \
+          gh release create latest-build dist/ANDY-Cam-Setup.exe --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --title "Latest build" \
             --notes "Built from ${GITHUB_REF_NAME} at ${GITHUB_SHA}. Replaced by every push that passes the Windows checks; for a fixed version, take a numbered release."

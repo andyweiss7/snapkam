@@ -55,6 +55,11 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QDirIterator>
+#include <QApplication>
+#include <QSystemTrayIcon>
+#include <QMenu>
+#include <QPainter>
 #include <QSettings>
 #include <QTimer>
 #include <QTemporaryFile>
@@ -78,13 +83,6 @@ struct LensImport {
     QString name;
     QString error;
     QString path; // of a Lens that was added to the catalog
-};
-
-// The outcome of importing a Snap Camera favorites list.
-struct BatchImport {
-    int added = 0;
-    QStringList failed;
-    QString firstError; // why the first failed one did, for the message
 };
 
 class CameraController : public QObject
@@ -121,7 +119,10 @@ class CameraController : public QObject
     Q_PROPERTY(QVariantList lenses READ lenses NOTIFY lensesChanged)
     // IDs of the starred Lenses, and of those used lately, the latest first.
     Q_PROPERTY(QStringList favoriteIds READ favoriteIds NOTIFY marksChanged)
-    Q_PROPERTY(QStringList recentIds READ recentIds NOTIFY marksChanged)
+    Q_PROPERTY(QStringList brokenIds READ brokenIds NOTIFY checkChanged)
+    Q_PROPERTY(bool checkingLenses READ checkingLenses NOTIFY checkChanged)
+    Q_PROPERTY(QString checkStatus MEMBER checkStatusText NOTIFY checkChanged)
+    Q_PROPERTY(double checkProgress READ checkProgress NOTIFY checkChanged)
     Q_PROPERTY(QString lensCreator READ lensCreator NOTIFY lensChanged)
     Q_PROPERTY(QString lensPath READ lensPath NOTIFY lensChanged)
     // The client's hint caption ("OPEN YOUR MOUTH"), from the Lens's HintsComponent.
@@ -153,6 +154,8 @@ class CameraController : public QObject
     Q_PROPERTY(bool previewEnabled READ previewEnabled WRITE setPreviewEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool previewVisible READ previewVisible WRITE setPreviewVisible NOTIFY settingsChanged)
     Q_PROPERTY(bool startMinimized READ startMinimized WRITE setStartMinimized NOTIFY settingsChanged)
+    Q_PROPERTY(bool closeToTray READ closeToTray WRITE setCloseToTray NOTIFY settingsChanged)
+    Q_PROPERTY(bool trayAvailable READ trayAvailable CONSTANT)
     Q_PROPERTY(bool autoCamera READ autoCamera WRITE setAutoCamera NOTIFY settingsChanged)
     Q_PROPERTY(bool autoOutput READ autoOutput WRITE setAutoOutput NOTIFY settingsChanged)
     Q_PROPERTY(int oscPortSetting READ oscPortSetting NOTIFY oscChanged)
@@ -220,7 +223,6 @@ public:
                 }
                 if (!activePath.isEmpty()) {
                     settings.setValue("lastLens", activePath);
-                    noteRecent(activePath);
                 }
                 lookIndex = 0;
                 retouchAmount = renderer->retouchIntensity;
@@ -251,7 +253,11 @@ public:
         connect(this, &CameraController::lensChanged, this, [this] {
             if (!activePath.isEmpty())
                 thumbnailTimer.start();
+            wornSafely.start();
         });
+        wornSafely.setSingleShot(true);
+        wornSafely.setInterval(8000);
+        connect(&wornSafely, &QTimer::timeout, this, [this] { settings.remove("lensCheck/wearing"); });
         photoNeeded = renderer && renderer->needsPhoto();
         readCatalog();
         // A Lens given on the command line is shown by its catalog name and marked in the browser.
@@ -456,6 +462,10 @@ public:
             return;
         pendingPath = path;
         pendingName = name;
+        // Kept until the Lens has run a few seconds: if ANDY Cam closes before, it is not put
+        // back on at the next start and is marked as a Lens that crashes.
+        settings.setValue("lensCheck/wearing", path);
+        settings.sync();
         importLens(QUrl::fromLocalFile(path));
     }
 
@@ -758,6 +768,18 @@ public:
     // Puts the Lens of the last session back on, when none was asked for.
     Q_INVOKABLE void restoreLastLens()
     {
+        // ANDY Cam closed while a Lens was just put on: that Lens is not put back on.
+        const QString crashed = settings.value("lensCheck/wearing").toString();
+        if (!crashed.isEmpty()) {
+            settings.remove("lensCheck/wearing");
+            const QString id = idForPath(crashed);
+            if (!id.isEmpty()) {
+                markBroken(id, true);
+                setStatus(tr("La Lens #%1 a fait fermer ANDY Cam : elle est marquée « plante » et n’a pas été remise.").arg(id));
+            }
+            if (settings.value("lastLens").toString() == crashed)
+                return;
+        }
         const QString path = settings.value("lastLens").toString();
         if (noLensAtStart || startWithoutLens())
             return;
@@ -800,7 +822,6 @@ public:
         emit marksChanged();
     }
     QStringList favoriteIds() const { return settings.value("favorites").toStringList(); }
-    QStringList recentIds() const { return settings.value("recent").toStringList(); }
     QString lensCreator() const
     {
         for (const QVariant &entry : std::as_const(catalog))
@@ -991,7 +1012,7 @@ public:
     }
 #ifdef Q_OS_WIN
     // One camera, the installer's, when it is there.
-    QStringList outputDevices() const { return windowsOutput.installed() ? QStringList{"SnapKam"} : QStringList(); }
+    QStringList outputDevices() const { return windowsOutput.installed() ? QStringList{"ANDY Cam"} : QStringList(); }
     QStringList outputDeviceNames() const { return outputDevices(); }
     QString outputDevice() const { return outputDevices().value(0); }
     Q_INVOKABLE QString createDeviceCommand() const { return {}; }
@@ -1009,7 +1030,7 @@ public:
         if (!windowsOutput.start(renderer->frameSize(), error))
             setStatus(error);
         else
-            setStatus(tr("Image envoyée à la caméra « SnapKam »"));
+            setStatus(tr("Image envoyée à la caméra « ANDY Cam »"));
         emit publishingChanged(); // on failure, puts the switch back
     }
 #else
@@ -1193,6 +1214,14 @@ public:
         previewSeen = value;
         emit settingsChanged();
     }
+    // The cross puts ANDY Cam by the clock (the icon in the taskbar's corner) instead of quitting.
+    bool closeToTray() const { return trayAvailable() && settings.value("closeToTray", true).toBool(); }
+    void setCloseToTray(bool value)
+    {
+        settings.setValue("closeToTray", value);
+        emit settingsChanged();
+    }
+    static bool trayAvailable() { return QSystemTrayIcon::isSystemTrayAvailable(); }
     bool startMinimized() const { return settings.value("startMinimized", false).toBool(); }
     void setStartMinimized(bool value)
     {
@@ -1206,7 +1235,7 @@ public:
         settings.setValue("camera/auto", value);
         emit settingsChanged();
     }
-    bool autoOutput() const { return settings.value("virtualcam/auto", false).toBool(); }
+    bool autoOutput() const { return settings.value("virtualcam/auto", true).toBool(); }
     void setAutoOutput(bool value)
     {
         settings.setValue("virtualcam/auto", value);
@@ -1281,6 +1310,7 @@ public:
     // favorites.json, or a plain list of ids) from Jaku's archive, and stars them.
 
 signals:
+    void checkChanged();
     void settingsChanged();
     void oscChanged();
     void sourcesChanged();
@@ -1308,21 +1338,6 @@ private:
         emit statusChanged();
     }
 
-    // Puts the Lens at `path` at the front of the recently used ones (eighteen are kept).
-    void noteRecent(const QString &path)
-    {
-        for (const QVariant &entry : std::as_const(catalog)) {
-            if (entry.toMap().value("path").toString() != path)
-                continue;
-            const QString id = entry.toMap().value("id").toString();
-            QStringList recent = settings.value("recent").toStringList();
-            recent.removeAll(id);
-            recent.prepend(id);
-            settings.setValue("recent", recent.mid(0, 18));
-            emit marksChanged();
-            return;
-        }
-    }
 
     // Reads the local Lens catalog for the browser: names from catalog.json,
     // archives beside it, pictures from runtime/lens-thumbnails (tools/lens_thumbnails.py).
@@ -1359,6 +1374,92 @@ private:
     Q_INVOKABLE void rescanLenses() { readCatalog(); }
     // Names other tools gave the Lenses: the Snap Camera OSC controller's favorites.json (beside the
     // Snap Camera folder), and any favorites.json in the cache folder's parents.
+    // Lens names found in any JSON Snap Camera (or its OSC controller) left around: objects with
+    // a numeric Lens id and a name. Read once per run; Snap Camera's own data folders and the
+    // folders above the Lens folder, but not the Lens folders themselves.
+    mutable QHash<QString, QString> scannedNames;
+    mutable QString scannedFor;
+    static void collectNames(const QJsonValue &value, QHash<QString, QString> &names, int depth)
+    {
+        if (depth > 12)
+            return;
+        if (value.isArray()) {
+            for (const QJsonValue &item : value.toArray())
+                collectNames(item, names, depth + 1);
+            return;
+        }
+        if (!value.isObject())
+            return;
+        const QJsonObject object = value.toObject();
+        static const QRegularExpression digits(QStringLiteral("\\A[0-9]{6,20}\\z"));
+        QString id;
+        for (const char *key : {"lens_id", "lensId", "id", "lensID"}) {
+            const QString text = object.value(QLatin1String(key)).toVariant().toString().trimmed();
+            if (digits.match(text).hasMatch()) {
+                id = text;
+                break;
+            }
+        }
+        if (!id.isEmpty()) {
+            for (const char *key : {"lens_name", "lensName", "name", "title", "display_name"}) {
+                const QString name = object.value(QLatin1String(key)).toString().trimmed();
+                if (!name.isEmpty() && name.size() <= 80 && name != id) {
+                    if (!names.contains(id))
+                        names.insert(id, name);
+                    break;
+                }
+            }
+        }
+        for (auto it = object.begin(); it != object.end(); ++it)
+            if (it.value().isObject() || it.value().isArray())
+                collectNames(it.value(), names, depth + 1);
+    }
+    const QHash<QString, QString> &scanNames(const QDir &folder) const
+    {
+        if (scannedFor == folder.path())
+            return scannedNames;
+        scannedFor = folder.path();
+        scannedNames.clear();
+        QStringList roots;
+        QDir up = folder;
+        for (int level = 0; level < 3 && up.cdUp(); ++level)
+            roots << up.path();
+        for (const char *variable : {"LOCALAPPDATA", "APPDATA"}) {
+            const QString base = qEnvironmentVariable(variable);
+            if (!base.isEmpty())
+                roots << QDir(base).filePath("Snap");
+        }
+        const QString skip = QDir::cleanPath(folder.path());
+        int read = 0;
+        for (const QString &root : std::as_const(roots)) {
+            QDirIterator it(root, {"*.json", "*.txt"}, QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext() && read < 400) {
+                const QString path = it.next();
+                if (QDir::cleanPath(path).startsWith(skip + "/") || it.fileInfo().size() > 20 * 1024 * 1024)
+                    continue;
+                ++read;
+                QFile file(path);
+                if (!file.open(QIODevice::ReadOnly))
+                    continue;
+                const QByteArray data = file.readAll();
+                if (path.endsWith(".txt", Qt::CaseInsensitive)) {
+                    // A list written by hand: one "number name" per line (; , tab or space between).
+                    static const QRegularExpression line(QStringLiteral("^\\s*([0-9]{6,20})\\s*[;,\\t: =-]\\s*(.+?)\\s*$"));
+                    for (const QString &text : QString::fromUtf8(data).split('\n')) {
+                        const auto match = line.match(text);
+                        if (match.hasMatch() && !scannedNames.contains(match.captured(1)))
+                            scannedNames.insert(match.captured(1), match.captured(2).left(80));
+                    }
+                    continue;
+                }
+                const QJsonDocument document = QJsonDocument::fromJson(data);
+                if (!document.isNull())
+                    collectNames(document.isArray() ? QJsonValue(document.array()) : QJsonValue(document.object()), scannedNames, 0);
+            }
+        }
+        fprintf(stderr, "lens names: %d found in %d files\n", int(scannedNames.size()), read);
+        return scannedNames;
+    }
     QHash<QString, QString> knownLensNames(const QDir &folder, QStringList *order) const
     {
         QHash<QString, QString> names;
@@ -1383,6 +1484,10 @@ private:
             if (!up.cdUp())
                 break;
         }
+        const QHash<QString, QString> &more = scanNames(folder);
+        for (auto it = more.begin(); it != more.end(); ++it)
+            if (!names.contains(it.key()))
+                names.insert(it.key(), it.value());
         return names;
     }
     void readCatalog()
@@ -1453,6 +1558,133 @@ private:
             emit lensChanged();
         }
     }
+    QString idForPath(const QString &path) const
+    {
+        for (const QVariant &entry : std::as_const(catalog))
+            if (entry.toMap().value("path").toString() == path)
+                return entry.toMap().value("id").toString();
+        return {};
+    }
+    QStringList brokenIds() const { return settings.value("lensCheck/broken").toStringList(); }
+    void markBroken(const QString &id, bool broken)
+    {
+        QStringList list = brokenIds();
+        if (broken == list.contains(id))
+            return;
+        if (broken)
+            list.append(id);
+        else
+            list.removeAll(id);
+        settings.setValue("lensCheck/broken", list);
+        emit checkChanged();
+    }
+    Q_INVOKABLE void forgetBroken(const QString &id) { markBroken(id, false); }
+    bool checkingLenses() const { return !checkers.isEmpty() || !checkQueue.isEmpty(); }
+    double checkProgress() const { return checkTotal > 0 ? double(checkDone) / checkTotal : 0.0; }
+
+    // Tries every Lens in a separate ANDY Cam that draws one picture with it and closes: a Lens
+    // that crashes, hangs or cannot be read only takes that one down, and is marked. The picture
+    // drawn (the current camera image with the Lens on) becomes the Lens's picture in the grid
+    // when it has none yet. Two at a time.
+    Q_INVOKABLE void startLensCheck()
+    {
+        if (checkingLenses())
+            return;
+        if (lastFrame.isNull()) {
+            checkStatusText = tr("Ouvre d’abord ta caméra (et mets-toi devant) : chaque Lens est essayée sur son image.");
+            emit checkChanged();
+            return;
+        }
+        const QDir runtime(Paths::userRuntime());
+        runtime.mkpath("lens-check");
+        checkFace = runtime.filePath("lens-check/face.png");
+        if (!lastFrame.save(checkFace, "PNG")) {
+            checkStatusText = tr("Impossible d’écrire dans %1.").arg(runtime.filePath("lens-check"));
+            emit checkChanged();
+            return;
+        }
+        checkQueue.clear();
+        for (const QVariant &entry : std::as_const(catalog))
+            checkQueue.append(entry.toMap().value("id").toString());
+        checkTotal = int(checkQueue.size());
+        checkDone = 0;
+        checkFailed = 0;
+        settings.remove("lensCheck/broken");
+        checkStatusText = tr("Vérification de %1 Lenses…").arg(checkTotal);
+        emit checkChanged();
+        for (int i = 0; i < 2; ++i)
+            checkNext();
+    }
+    Q_INVOKABLE void stopLensCheck()
+    {
+        checkQueue.clear();
+        for (QProcess *process : std::as_const(checkers))
+            process->kill();
+    }
+    void checkNext()
+    {
+        if (checkQueue.isEmpty()) {
+            if (checkers.isEmpty()) {
+                checkStatusText = checkDone < checkTotal
+                                      ? tr("Vérification arrêtée (%1 sur %2).").arg(checkDone).arg(checkTotal)
+                                      : checkFailed == 0 ? tr("Les %1 Lenses marchent.").arg(checkTotal)
+                                                         : tr("%1 Lenses sur %2 plantent : marquées « ⚠ PLANTE ».").arg(checkFailed).arg(checkTotal);
+                readCatalog();
+                emit checkChanged();
+            }
+            return;
+        }
+        const QString id = checkQueue.takeFirst();
+        const QVariantMap lens = catalogLens(id);
+        const QString path = lens.value("path").toString();
+        const QDir runtime(Paths::userRuntime());
+        const QString drawn = runtime.filePath("lens-check/" + id + ".png");
+        QFile::remove(drawn);
+        auto *process = new QProcess(this);
+        checkers.append(process);
+        process->setProgram(QCoreApplication::applicationFilePath());
+        process->setArguments({"--gpu-engine", "--render-frame", checkFace, "--save-frame", drawn,
+                               "--lens-archive", path, "--frames", "20"});
+        process->setProcessChannelMode(QProcess::MergedChannels);
+        auto *limit = new QTimer(process);
+        limit->setSingleShot(true);
+        connect(limit, &QTimer::timeout, process, &QProcess::kill);
+        connect(process, &QProcess::finished, this, [this, process, id, drawn](int code, QProcess::ExitStatus status) {
+            const QByteArray said = process->readAll();
+            checkers.removeOne(process);
+            process->deleteLater();
+            const bool ok = status == QProcess::NormalExit && code == 0 && QFile::exists(drawn);
+            if (!ok) {
+                ++checkFailed;
+                markBroken(id, true);
+                fprintf(stderr, "lens check: %s failed (exit %d%s): %s\n", qPrintable(id), code,
+                        status == QProcess::CrashExit ? ", crashed or stopped" : "", said.right(300).constData());
+            } else {
+                const QString thumbnail = QDir(Paths::userRuntime()).filePath("lens-thumbnails/" + id + ".jpg");
+                if (!QFile::exists(thumbnail)) {
+                    const QImage picture(drawn);
+                    if (!picture.isNull()) {
+                        const int side = std::min(picture.width(), picture.height());
+                        QDir(Paths::userRuntime()).mkpath("lens-thumbnails");
+                        picture.copy((picture.width() - side) / 2, (picture.height() - side) / 2, side, side)
+                            .scaled(256, 256, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                            .convertToFormat(QImage::Format_RGB888)
+                            .save(thumbnail, "JPG", 85);
+                    }
+                }
+            }
+            QFile::remove(drawn);
+            ++checkDone;
+            if (checkDone % 10 == 0)
+                readCatalog(); // the new pictures show as the check goes
+            checkStatusText = tr("Vérification : %1 sur %2 · %3 qui plantent").arg(checkDone).arg(checkTotal).arg(checkFailed);
+            emit checkChanged();
+            checkNext();
+        });
+        process->start();
+        limit->start(30000); // a Lens that takes longer than this hangs
+    }
+
     // A picture for the Lens being worn, from the picture going out: its middle square.
     Q_INVOKABLE void takeThumbnail()
     {
@@ -1593,6 +1825,16 @@ private:
     QString cameraFormatText;
     QImage lastFrame; // the last picture sent out, for Lens thumbnails
     QTimer thumbnailTimer;
+    // Checking every Lens (startLensCheck): those still to try, the ones being tried now.
+    QStringList checkQueue;
+    QList<QProcess *> checkers;
+    int checkTotal = 0;
+    int checkDone = 0;
+    int checkFailed = 0;
+    QString checkStatusText;
+    QString checkFace;
+    // The Lens being worn counts as safe once it has run this long without SnapKam closing.
+    QTimer wornSafely;
     // Camera settings (see the Settings page)
     int maxFpsValue = 0;
     qint64 nextFrameDue = 0;
@@ -2136,8 +2378,9 @@ int main(int argc, char **argv)
             || QByteArrayView(argv[i]).startsWith("--import-lens=")
             || QByteArrayView(argv[i]) == "--serve-frames")
             qputenv("QT_QPA_PLATFORM", "offscreen");
-    QGuiApplication app(argc, argv);
-    app.setApplicationDisplayName("SnapKam");
+    // QApplication rather than QGuiApplication: the icon by the clock (QSystemTrayIcon) needs it.
+    QApplication app(argc, argv);
+    app.setApplicationDisplayName("ANDY Cam");
     app.setApplicationName("snapkam");
     // The interface keeps its own few settings (QML Settings) in the same file.
     app.setOrganizationName("snapkam");
@@ -2669,8 +2912,6 @@ int main(int argc, char **argv)
     engine.rootContext()->setContextProperty("startTab", qEnvironmentVariable("SNAPCAM_START_TAB"));
     // The Discover page's test hooks: a search to make on opening, and what to do
     // with its first result ("preview" or "import"), for checking it unattended.
-    engine.rootContext()->setContextProperty("discoverQuery", qEnvironmentVariable("SNAPCAM_DISCOVER_QUERY"));
-    engine.rootContext()->setContextProperty("discoverAction", qEnvironmentVariable("SNAPCAM_DISCOVER_ACTION"));
     if (parser.isSet("still"))
         controller.still = QImage(parser.value("still"));
     controller.noLensAtStart = parser.isSet("no-lens");
@@ -2698,9 +2939,74 @@ int main(int argc, char **argv)
     if (engine.rootObjects().isEmpty())
         return 1;
     controller.startOsc(parser.value("osc-host"), parser.value("osc-port"));
-    if (parser.isSet("minimized") || controller.startMinimized())
-        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()))
-            window->showMinimized();
+    // The icon by the clock: a click shows or hides the window, its menu turns the virtual camera
+    // on or off and quits. With it, the window's cross and "start minimized" put the window there.
+    auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    std::unique_ptr<QSystemTrayIcon> tray;
+    std::unique_ptr<QMenu> trayMenu;
+    if (CameraController::trayAvailable() && mainWindow && screenshot.isEmpty()) {
+        QPixmap mark(64, 64);
+        mark.fill(Qt::transparent);
+        {
+            QPainter paint(&mark);
+            paint.setRenderHint(QPainter::Antialiasing);
+            QLinearGradient tones(0, 0, 64, 0);
+            tones.setColorAt(0, QColor("#8b5cf6"));
+            tones.setColorAt(1, QColor("#ec4899"));
+            paint.setPen(Qt::NoPen);
+            paint.setBrush(tones);
+            paint.drawEllipse(QRectF(2, 2, 60, 60));
+            paint.setBrush(QColor("#08090c"));
+            paint.setPen(QPen(Qt::white, 5));
+            paint.drawEllipse(QRectF(19, 19, 26, 26));
+        }
+        app.setWindowIcon(QIcon(mark));
+        tray = std::make_unique<QSystemTrayIcon>(QIcon(mark));
+        trayMenu = std::make_unique<QMenu>();
+        QAction *showAction = trayMenu->addAction(QObject::tr("Afficher ANDY Cam"));
+        QAction *cameraAction = trayMenu->addAction(QString());
+        trayMenu->addSeparator();
+        QAction *quitAction = trayMenu->addAction(QObject::tr("Quitter ANDY Cam"));
+        auto showWindow = [mainWindow] {
+            mainWindow->showNormal();
+            mainWindow->raise();
+            mainWindow->requestActivate();
+        };
+        QSystemTrayIcon *icon = tray.get();
+        auto label = [cameraAction, &controller, icon] {
+            cameraAction->setText(controller.publishing() ? QObject::tr("Couper la caméra virtuelle")
+                                                          : QObject::tr("Activer la caméra virtuelle"));
+            icon->setToolTip(controller.publishing() ? QObject::tr("ANDY Cam · caméra virtuelle active")
+                                                     : QObject::tr("ANDY Cam · caméra virtuelle coupée"));
+        };
+        label();
+        QObject::connect(&controller, &CameraController::publishingChanged, cameraAction, label);
+        QObject::connect(showAction, &QAction::triggered, mainWindow, showWindow);
+        QObject::connect(cameraAction, &QAction::triggered, &controller, [&controller] { controller.toggleOutput(); });
+        QObject::connect(quitAction, &QAction::triggered, &app, [mainWindow] {
+            mainWindow->setProperty("quitting", true);
+            QCoreApplication::quit();
+        });
+        QObject::connect(icon, &QSystemTrayIcon::activated, mainWindow, [mainWindow, showWindow](QSystemTrayIcon::ActivationReason reason) {
+            if (reason != QSystemTrayIcon::Trigger && reason != QSystemTrayIcon::DoubleClick)
+                return;
+            if (mainWindow->isVisible() && mainWindow->visibility() != QWindow::Minimized)
+                mainWindow->hide();
+            else
+                showWindow();
+        });
+        tray->setContextMenu(trayMenu.get());
+        tray->show();
+        app.setQuitOnLastWindowClosed(false);
+    }
+    if (parser.isSet("minimized") || controller.startMinimized()) {
+        if (mainWindow) {
+            if (tray)
+                mainWindow->hide();
+            else
+                mainWindow->showMinimized();
+        }
+    }
     if (parser.isSet("output-device"))
         controller.toggleOutput(parser.value("output-device"));
     else if (controller.autoOutput())

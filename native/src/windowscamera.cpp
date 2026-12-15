@@ -56,7 +56,7 @@ bool WindowsCamera::start(QSize size, QString &error)
 {
     stop();
     if (!installed()) {
-        error = QObject::tr("The SnapKam camera is not installed. Reinstall SnapKam.");
+        error = QObject::tr("La caméra ANDY Cam n'est pas installée. Réinstalle ANDY Cam.");
         return false;
     }
     if (!library)
@@ -66,13 +66,13 @@ bool WindowsCamera::start(QSize size, QString &error)
     deleteCamera = library ? reinterpret_cast<void (*)(void *)>(symbol(library, "scDeleteCamera")) : nullptr;
     sendFrame = library ? reinterpret_cast<void (*)(void *, const void *)>(symbol(library, "scSendFrame")) : nullptr;
     if (!create || !deleteCamera || !sendFrame) {
-        error = QObject::tr("The SnapKam camera is not installed. Reinstall SnapKam.");
+        error = QObject::tr("La caméra ANDY Cam n'est pas installée. Réinstalle ANDY Cam.");
         return false;
     }
     // A frame rate of 0: every frame goes out at once, paced by SnapKam itself.
     camera = create(size.width(), size.height(), 0.0f);
     if (!camera) {
-        error = QObject::tr("Another program is already sending to the SnapKam camera.");
+        error = QObject::tr("Un autre programme envoie déjà des images à la caméra ANDY Cam.");
         return false;
     }
     frameSize = size;

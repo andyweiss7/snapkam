@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds SnapKam for Windows and makes SnapKam-Setup.exe.
+# Builds SnapKam for Windows and makes ANDY-Cam-Setup.exe.
 #
 #   windows/build-msys2.sh [--stage-only]
 #
@@ -7,7 +7,7 @@
 # does; windows/README.md lists the MSYS2 packages it needs. It leaves:
 #   dist/SnapKam/           the program and everything it needs, as installed
 #   build/windows/tests/    the Windows checks (CI runs them)
-#   dist/SnapKam-Setup.exe  the installer (not with --stage-only)
+#   dist/ANDY-Cam-Setup.exe  the installer (not with --stage-only)
 # SNAPKAM_VERSION sets the version the installer shows (default 0.1.0).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -122,5 +122,5 @@ echo "Staged $(du -sh "$dist" | cut -f1) in $dist"
 $stage_only && exit 0
 echo "== The installer"
 makensis -V2 -DVERSION="$version" -DDIST="$(cygpath -w "$dist")" \
-    -DOUTFILE="$(cygpath -w "$root/dist/SnapKam-Setup.exe")" windows/installer/snapkam.nsi
-echo "Built $root/dist/SnapKam-Setup.exe"
+    -DOUTFILE="$(cygpath -w "$root/dist/ANDY-Cam-Setup.exe")" windows/installer/snapkam.nsi
+echo "Built $root/dist/ANDY-Cam-Setup.exe"

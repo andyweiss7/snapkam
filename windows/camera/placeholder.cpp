@@ -45,7 +45,7 @@ void drawPlaceholder(uint8_t *dib, int width, int height)
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(0xe6, 0xe9, 0xec));
     RECT area{0, 0, width, height};
-    DrawTextW(dc, L"Start the virtual camera in SnapKam", -1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    DrawTextW(dc, L"Lance la caméra virtuelle dans ANDY Cam", -1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     GdiFlush();
     std::memcpy(dib, bits, stride * size_t(height));
     if (previousFont)

@@ -190,7 +190,7 @@ int main(int argc, char **argv)
         return 1;
 
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    IBaseFilter *camera = findCamera(L"SnapKam");
+    IBaseFilter *camera = findCamera(L"ANDY Cam");
     check(camera != nullptr, "device listed");
     if (!camera)
         return 1;
@@ -219,7 +219,7 @@ int main(int argc, char **argv)
         grabber->SetOneShot(FALSE);
         grabber->SetCallback(&frames, 1);
         builder->SetFiltergraph(graph);
-        built = SUCCEEDED(graph->AddFilter(camera, L"SnapKam")) && SUCCEEDED(graph->AddFilter(grabberFilter, L"Grabber")) &&
+        built = SUCCEEDED(graph->AddFilter(camera, L"ANDY Cam")) && SUCCEEDED(graph->AddFilter(grabberFilter, L"Grabber")) &&
                 SUCCEEDED(graph->AddFilter(sink, L"Sink")) &&
                 SUCCEEDED(builder->RenderStream(&PIN_CATEGORY_CAPTURE, &MEDIATYPE_Video, camera, grabberFilter, sink)) &&
                 SUCCEEDED(graph->QueryInterface(IID_IMediaControl, reinterpret_cast<void **>(&control))) &&

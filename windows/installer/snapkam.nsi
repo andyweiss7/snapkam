@@ -1,6 +1,6 @@
 ; SnapKam's Windows installer (NSIS 3, Modern UI 2).
 ;
-;   makensis -DVERSION=0.1.0 -DDIST=path\to\dist\SnapKam -DOUTFILE=SnapKam-Setup.exe windows/installer/snapkam.nsi
+;   makensis -DVERSION=0.1.0 -DDIST=path\to\dist\SnapKam -DOUTFILE=ANDY-Cam-Setup.exe windows/installer/snapkam.nsi
 ;
 ; windows/build-msys2.sh runs it once dist\SnapKam is staged. The installer
 ; puts SnapKam in Program Files, registers the SnapKam camera (64-bit for
@@ -17,7 +17,7 @@ ManifestDPIAware true
   !define VERSION 0.1.0
 !endif
 !ifndef OUTFILE
-  !define OUTFILE "SnapKam-Setup.exe"
+  !define OUTFILE "ANDY-Cam-Setup.exe"
 !endif
 
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SnapKam"
@@ -30,28 +30,28 @@ ManifestDPIAware true
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 
-Name "SnapKam"
+Name "ANDY Cam"
 OutFile "${OUTFILE}"
 InstallDir "$PROGRAMFILES64\SnapKam"
 InstallDirRegKey HKLM "${UNINSTALL_KEY}" "InstallLocation"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
-BrandingText "SnapKam ${VERSION}"
+BrandingText "ANDY Cam ${VERSION}"
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "SnapKam"
+VIAddVersionKey "ProductName" "ANDY Cam"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "FileDescription" "SnapKam installer"
+VIAddVersionKey "FileDescription" "ANDY Cam installer"
 VIAddVersionKey "LegalCopyright" "SnapKam contributors, MIT License"
 
 !define MUI_ICON "..\..\native\packaging\snapkam.ico"
 !define MUI_UNICON "..\..\native\packaging\snapkam.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "This installs SnapKam, Lenses and live effects for your camera, and the SnapKam camera that video call apps can use.$\r$\n$\r$\nSnapKam's own effects work straight away. Lenses need Snap Camera's resource files, which SnapKam offers to download the first time you open it.$\r$\n$\r$\nVideo call apps that are open keep the SnapKam camera they have until you restart them."
+!define MUI_WELCOMEPAGE_TEXT "This installs ANDY Cam, Lenses and live effects for your camera, and the ANDY Cam camera that video call apps can use.$\r$\n$\r$\nANDY Cam's own effects work straight away. Lenses need Snap Camera's resource files, which ANDY Cam offers to download the first time you open it.$\r$\n$\r$\nVideo call apps that are open keep the ANDY Cam camera they have until you restart them."
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Open SnapKam"
+!define MUI_FINISHPAGE_RUN_TEXT "Open ANDY Cam"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenSnapKamAsUser
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\THIRD-PARTY.txt"
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Show the third-party notices"
@@ -69,11 +69,11 @@ VIAddVersionKey "LegalCopyright" "SnapKam contributors, MIT License"
 
 Function .onInit
   ${IfNot} ${AtLeastWin10}
-    MessageBox MB_ICONSTOP|MB_OK "SnapKam needs Windows 10 or later." /SD IDOK
+    MessageBox MB_ICONSTOP|MB_OK "ANDY Cam needs Windows 10 or later." /SD IDOK
     Abort
   ${EndIf}
   ${IfNot} ${RunningX64}
-    MessageBox MB_ICONSTOP|MB_OK "SnapKam needs 64-bit Windows." /SD IDOK
+    MessageBox MB_ICONSTOP|MB_OK "ANDY Cam needs 64-bit Windows." /SD IDOK
     Abort
   ${EndIf}
   SetRegView 64
@@ -105,8 +105,8 @@ Function ${UN}WaitForSnapKamClosed
       FileClose $0
       ${Break}
     ${EndIf}
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "SnapKam is open. Close it, then click Retry.$\r$\n$\r$\nCancel stops here, before anything is changed." /SD IDCANCEL IDRETRY retry
-    Abort "SnapKam is open."
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "ANDY Cam is open. Close it, then click Retry.$\r$\n$\r$\nCancel stops here, before anything is changed." /SD IDCANCEL IDRETRY retry
+    Abort "ANDY Cam is open."
   retry:
   ${Loop}
 FunctionEnd
@@ -137,7 +137,7 @@ FunctionEnd
   ExecWait '"$WINDIR\SysWOW64\regsvr32.exe" /s ${FLAGS} "$INSTDIR\${CAMERA32}"'
 !macroend
 
-Section "SnapKam (required)" SectionProgram
+Section "ANDY Cam (required)" SectionProgram
   SectionIn RO
   SetOutPath "$INSTDIR"
   Call WaitForSnapKamClosed
@@ -154,16 +154,18 @@ Section "SnapKam (required)" SectionProgram
 
   !insertmacro CameraRegistration "" "" $0
   ${If} $0 != 0
-    DetailPrint "The SnapKam camera could not be registered (regsvr32 returned $0)."
-    MessageBox MB_ICONEXCLAMATION|MB_OK "The SnapKam camera could not be registered (error $0). SnapKam will still run, but other apps will not see its camera. Try installing again." /SD IDOK
+    DetailPrint "The ANDY Cam camera could not be registered (regsvr32 returned $0)."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "The ANDY Cam camera could not be registered (error $0). ANDY Cam will still run, but other apps will not see its camera. Try installing again." /SD IDOK
   ${EndIf}
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\SnapKam.lnk" "$INSTDIR\snapkam.exe"
+  Delete "$SMPROGRAMS\SnapKam.lnk"
+  Delete "$DESKTOP\SnapKam.lnk"
+  CreateShortcut "$SMPROGRAMS\ANDY Cam.lnk" "$INSTDIR\snapkam.exe"
 
-  WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayName" "SnapKam"
+  WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayName" "ANDY Cam"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKLM "${UNINSTALL_KEY}" "Publisher" "SnapKam"
+  WriteRegStr HKLM "${UNINSTALL_KEY}" "Publisher" "ANDY Cam"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\snapkam.exe"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -175,19 +177,19 @@ Section "SnapKam (required)" SectionProgram
 SectionEnd
 
 Section /o "Desktop shortcut" SectionDesktop
-  CreateShortcut "$DESKTOP\SnapKam.lnk" "$INSTDIR\snapkam.exe"
+  CreateShortcut "$DESKTOP\ANDY Cam.lnk" "$INSTDIR\snapkam.exe"
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SectionProgram} "SnapKam and the SnapKam camera."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SectionDesktop} "A SnapKam shortcut on the desktop."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SectionProgram} "ANDY Cam and the ANDY Cam camera."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SectionDesktop} "A ANDY Cam shortcut on the desktop."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
   Call un.WaitForSnapKamClosed
   !insertmacro CameraRegistration "un." "/u" $0
-  Delete "$SMPROGRAMS\SnapKam.lnk"
-  Delete "$DESKTOP\SnapKam.lnk"
+  Delete "$SMPROGRAMS\ANDY Cam.lnk"
+  Delete "$DESKTOP\ANDY Cam.lnk"
   DeleteRegKey HKLM "${UNINSTALL_KEY}"
 
   ; The whole folder goes only if it is SnapKam's own; otherwise only what
@@ -207,7 +209,7 @@ Section "Uninstall"
   ; What SnapKam downloaded and made for this user. Their own effects and
   ; settings stay.
   SetShellVarContext current
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also remove the Lens files SnapKam downloaded and your Lens catalog?" /SD IDNO IDNO keep
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also remove the Lens files ANDY Cam downloaded and your Lens catalog?" /SD IDNO IDNO keep
     RMDir /r "$LOCALAPPDATA\SnapKam\runtime"
     RMDir "$LOCALAPPDATA\SnapKam"
   keep:

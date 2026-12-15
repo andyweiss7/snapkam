@@ -1,4 +1,4 @@
-QT += concurrent network quick quickcontrols2 multimedia
+QT += concurrent network quick quickcontrols2 multimedia widgets
 CONFIG += c++17
 TARGET = snapkam
 SOURCES += src/winglighting.cpp src/main.cpp src/lensrenderer.cpp src/colorlut.cpp src/lensarchive.cpp src/lensframe.cpp src/facemesh.cpp src/headmesh.cpp src/headpose.cpp src/headregressor.cpp src/facewarp.cpp src/headmeshload.cpp src/eyemesh.cpp src/facetracker.cpp src/scenerecords.cpp src/prefabrecords.cpp src/retouch.cpp
