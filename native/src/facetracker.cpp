@@ -490,33 +490,6 @@ QList<FacePoints> FaceTracker::locate(const QImage &frame, int searchWidth)
         reset();
         state->size = frame.size();
     }
-    // NVIDIA Maxine on the graphics card, when chosen in Réglages and loaded: it finds the face
-    // and its 68 landmarks itself. If it fails on a frame, the usual tracking below takes over.
-    if (MaxineFace::wanted() && MaxineFace::ready()) {
-        QList<Landmarks> found;
-        if (MaxineFace::locate(frame, found)) {
-            if (!state->maxineInUse) {
-                state->maxineInUse = true;
-                state->note(QStringLiteral("following faces with NVIDIA Maxine"));
-            }
-            for (const Landmarks &points : found)
-                faces.append(withForehead(points));
-            return faces;
-        }
-    }
-    if (state->noPredictor)
-        return faces; // nothing else to follow faces with
-    if (state->maxineInUse) {
-        state->maxineInUse = false;
-        state->tracks.clear();
-        state->note(QStringLiteral("NVIDIA Maxine failed; back to the usual tracking"));
-    }
-    QImage gray = frame.convertToFormat(QImage::Format_Grayscale8);
-    auto &image = state->gray;
-    image.set_size(gray.height(), gray.width());
-    for (int y = 0; y < gray.height(); ++y)
-        std::copy_n(gray.constScanLine(y), gray.width(), &image[y][0]);
-
     auto &tracks = state->tracks;
     const int number = state->frameNumber++;
     // The mesh model takes over once its helper has started, and hands back if it fails.
@@ -535,9 +508,37 @@ QList<FacePoints> FaceTracker::locate(const QImage &frame, int searchWidth)
             state->helper.stop();
         }
     }
+    // NVIDIA Maxine on the graphics card follows the face while the mesh model is not there (still
+    // starting, or missing): Maxine gives 68 points, the mesh model 468 with the expressions and the
+    // irises that many Lenses need, so the mesh model comes first.
+    if (!state->meshInUse && MaxineFace::wanted() && MaxineFace::ready()) {
+        QList<Landmarks> found;
+        if (MaxineFace::locate(frame, found)) {
+            if (!state->maxineInUse) {
+                state->maxineInUse = true;
+                state->note(QStringLiteral("following faces with NVIDIA Maxine"));
+            }
+            for (const Landmarks &points : found)
+                faces.append(withForehead(points));
+            return faces;
+        }
+    }
+    if (state->noPredictor && !state->meshInUse)
+        return faces; // nothing else to follow faces with
+    if (state->maxineInUse) {
+        state->maxineInUse = false;
+        if (!state->meshInUse)
+            tracks.clear();
+    }
+    QImage gray = frame.convertToFormat(QImage::Format_Grayscale8);
+    auto &image = state->gray;
+    image.set_size(gray.height(), gray.width());
+    for (int y = 0; y < gray.height(); ++y)
+        std::copy_n(gray.constScanLine(y), gray.width(), &image[y][0]);
+
     if (state->meshInUse) {
         const QList<FacePoints> found = state->locateMesh(frame, gray, searchWidth, number);
-        if (state->meshInUse)
+        if (state->meshInUse || state->noPredictor)
             return found;
         state->note(QStringLiteral("the mesh model's helper failed; back to the 68-point predictor"));
     }

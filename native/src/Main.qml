@@ -261,39 +261,6 @@ ApplicationWindow {
         }
     }
 
-    // A pill that can be on or off (the effects).
-    component Chip: AbstractButton {
-        id: chip
-        property bool selected: false
-        hoverEnabled: true
-        focusPolicy: Qt.NoFocus
-        implicitHeight: 34
-        implicitWidth: chipText.implicitWidth + 28
-        opacity: enabled ? 1 : 0.4
-        background: Rectangle {
-            radius: height / 2
-            color: chip.hovered ? window.hover : window.raised
-            border.width: chip.selected ? 0 : 1
-            border.color: window.line
-            gradient: chip.selected ? chipGradient : null
-            Gradient {
-                id: chipGradient
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: window.accent }
-                GradientStop { position: 1; color: window.accent2 }
-            }
-        }
-        contentItem: Label {
-            id: chipText
-            text: chip.text
-            font.pixelSize: 12
-            font.weight: Font.DemiBold
-            color: chip.selected ? "white" : window.quiet
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-        }
-    }
-
     // A drop-down list in the app's own style.
     component Select: ComboBox {
         id: select
@@ -1139,97 +1106,193 @@ ApplicationWindow {
             }
 
             // ============ EFFECTS ============
-            Flickable {
+            // The list of effects stays put: the ones on are tuned in the panel docked at the bottom.
+            Item {
                 id: effectsPage
                 anchors.fill: parent
                 visible: window.page === "effects"
-                clip: true
-                contentHeight: effectsColumn.height + 44
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {}
+
                 Column {
-                    id: effectsColumn
-                    x: 20
-                    y: 22
-                    width: effectsPage.width - 40
-                    spacing: 16
-                    PageHead { title: qsTr("Effects"); note: qsTr("%1 of %2 on").arg(backend.effectLayers.length).arg(backend.mostEffects) }
+                    id: effectsHead
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 20
+                    anchors.topMargin: 22
+                    spacing: 6
+                    Item {
+                        width: parent.width
+                        height: 34
+                        PageHead {
+                            anchors.verticalCenter: parent.verticalCenter
+                            title: qsTr("Effects")
+                            note: qsTr("%1 / %2 on").arg(backend.effectLayers.length).arg(backend.mostEffects)
+                        }
+                        Btn {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            implicitHeight: 32
+                            visible: backend.effectLayers.length > 0
+                            text: qsTr("All off")
+                            onClicked: backend.clearEffects()
+                        }
+                    }
                     Label {
                         width: parent.width
                         wrapMode: Text.Wrap
                         color: window.quiet
                         font.pixelSize: 12
-                        text: qsTr("Filters laid over the Lens. Click to turn on, click again to turn off.")
+                        text: qsTr("Filters laid over the Lens. Click one to turn it on or off.")
                     }
-                    Repeater {
-                        model: backend.effectLayers
-                        Rectangle {
-                            id: layerCard
-                            required property var modelData
-                            width: effectsColumn.width
-                            implicitHeight: layerColumn.implicitHeight + 28
-                            radius: 14
-                            color: window.raised
-                            border.width: 1
-                            border.color: window.line
-                            Column {
-                                id: layerColumn
-                                x: 14
-                                y: 14
-                                width: parent.width - 28
-                                spacing: 10
-                                Item {
-                                    width: parent.width
-                                    height: 30
+                }
+
+                Flickable {
+                    id: effectList
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: effectsHead.bottom
+                    anchors.bottom: dock.top
+                    anchors.topMargin: 14
+                    anchors.bottomMargin: 10
+                    clip: true
+                    contentHeight: effectGrid.height + 8
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+                    Grid {
+                        id: effectGrid
+                        x: 20
+                        width: effectList.width - 40
+                        columns: 2
+                        columnSpacing: 8
+                        rowSpacing: 8
+                        Repeater {
+                            model: backend.effects
+                            AbstractButton {
+                                id: effectButton
+                                required property var modelData
+                                readonly property bool on: backend.effectLayers.some(layer => layer.id === modelData.id)
+                                width: (effectGrid.width - effectGrid.columnSpacing) / 2
+                                height: 44
+                                hoverEnabled: true
+                                focusPolicy: Qt.NoFocus
+                                enabled: on || backend.effectLayers.length < backend.mostEffects
+                                opacity: enabled ? 1 : 0.35
+                                onClicked: backend.toggleEffect(modelData.id)
+                                background: Rectangle {
+                                    radius: 12
+                                    color: effectButton.on ? Qt.alpha(window.accent, 0.16)
+                                                           : effectButton.hovered ? window.hover : window.raised
+                                    border.width: 1
+                                    border.color: effectButton.on ? Qt.alpha(window.accent2, 0.7)
+                                                                  : effectButton.hovered ? window.lineStrong : window.line
+                                }
+                                contentItem: Item {
                                     Label {
+                                        anchors.left: parent.left
+                                        anchors.right: effectDot.left
+                                        anchors.leftMargin: 14
+                                        anchors.rightMargin: 8
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: layerCard.modelData.name
-                                        font.pixelSize: 14
-                                        font.weight: Font.DemiBold
-                                        color: window.ink
+                                        text: effectButton.modelData.name
+                                        elide: Text.ElideRight
+                                        font.pixelSize: 13
+                                        font.weight: effectButton.on ? Font.Bold : Font.Medium
+                                        color: effectButton.on ? window.ink : window.quiet
                                     }
-                                    Btn {
+                                    Rectangle {
+                                        id: effectDot
                                         anchors.right: parent.right
+                                        anchors.rightMargin: 14
                                         anchors.verticalCenter: parent.verticalCenter
-                                        implicitHeight: 30
-                                        ghost: true
-                                        glyph: "close"
-                                        onClicked: backend.toggleEffect(layerCard.modelData.id)
+                                        width: 10
+                                        height: 10
+                                        radius: 5
+                                        color: effectButton.on ? window.accent2 : "transparent"
+                                        border.width: effectButton.on ? 0 : 1.5
+                                        border.color: window.faint
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // The effects that are on, with where they apply and how strong.
+                Rectangle {
+                    id: dock
+                    anchors.left: parent.left
+                    anchors.leftMargin: 1
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: backend.effectLayers.length > 0 ? dockColumn.implicitHeight + 32 : 0
+                    visible: height > 0
+                    color: window.bg
+                    Rectangle { width: parent.width; height: 1; color: window.line }
+                    Column {
+                        id: dockColumn
+                        x: 20
+                        y: 16
+                        width: parent.width - 40
+                        spacing: 10
+                        Label {
+                            text: qsTr("On now")
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.3
+                            font.capitalization: Font.AllUppercase
+                            color: window.quiet
+                        }
+                        Repeater {
+                            model: backend.effectLayers
+                            Rectangle {
+                                id: layerCard
+                                required property var modelData
+                                width: dockColumn.width
+                                height: 84
+                                radius: 12
+                                color: window.raised
+                                border.width: 1
+                                border.color: window.line
+                                Label {
+                                    x: 14
+                                    y: 12
+                                    width: parent.width - layerWhere.width - 70
+                                    text: layerCard.modelData.name
+                                    elide: Text.ElideRight
+                                    font.pixelSize: 13
+                                    font.weight: Font.Bold
+                                    color: window.ink
+                                }
                                 Segmented {
+                                    id: layerWhere
+                                    anchors.right: layerOff.left
+                                    anchors.rightMargin: 6
+                                    y: 6
+                                    implicitHeight: 30
                                     options: window.wheres.map((label, index) => ({ label: label, value: index }))
                                     value: layerCard.modelData.where
                                     onChosen: v => backend.setEffectWhere(layerCard.modelData.id, v)
                                 }
+                                Btn {
+                                    id: layerOff
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 6
+                                    y: 6
+                                    implicitHeight: 30
+                                    ghost: true
+                                    glyph: "close"
+                                    onClicked: backend.toggleEffect(layerCard.modelData.id)
+                                }
                                 Slider {
-                                    width: parent.width
+                                    x: 6
+                                    y: 42
+                                    width: parent.width - 12
                                     from: 0
                                     to: 1
                                     value: layerCard.modelData.amount
                                     onPressedChanged: if (!pressed) backend.setEffectAmount(layerCard.modelData.id, value)
                                     Accessible.name: qsTr("Strength of %1").arg(layerCard.modelData.name)
                                 }
-                            }
-                        }
-                    }
-                    Btn {
-                        visible: backend.effectLayers.length > 1
-                        text: qsTr("Turn all off")
-                        onClicked: backend.clearEffects()
-                    }
-                    Flow {
-                        width: parent.width
-                        spacing: 8
-                        Repeater {
-                            model: backend.effects
-                            Chip {
-                                required property var modelData
-                                readonly property bool on: backend.effectLayers.some(layer => layer.id === modelData.id)
-                                text: modelData.name
-                                selected: on
-                                enabled: on || backend.effectLayers.length < backend.mostEffects
-                                onClicked: backend.toggleEffect(modelData.id)
                             }
                         }
                     }

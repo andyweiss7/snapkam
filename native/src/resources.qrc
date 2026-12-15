@@ -3,6 +3,7 @@
         <file>Main.qml</file>
         <file>Manager.qml</file>
         <file>fonts/Bricolage.ttf</file>
+        <file>andy-favorites.json</file>
         <file>effects/acid-wash.glsl</file>
         <file>effects/amber-film.glsl</file>
         <file>effects/channel-drift.glsl</file>

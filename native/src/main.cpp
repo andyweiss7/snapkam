@@ -1394,9 +1394,17 @@ private:
     QHash<QString, QString> knownLensNames(const QDir &folder, QStringList *order) const
     {
         QHash<QString, QString> names;
+        // The controller's favorites.json beside Snap Camera's folders, then the copy built into ANDY Cam.
+        QStringList files;
         QDir up = folder;
         for (int level = 0; level < 4; ++level) {
-            QFile file(up.filePath("favorites.json"));
+            files << up.filePath("favorites.json");
+            if (!up.cdUp())
+                break;
+        }
+        files << QStringLiteral(":/andy-favorites.json");
+        for (const QString &path : std::as_const(files)) {
+            QFile file(path);
             if (file.size() < 4 * 1024 * 1024 && file.open(QIODevice::ReadOnly)) {
                 const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
                 const QJsonArray list = document.isArray() ? document.array() : document.object().value("favorites").toArray();
@@ -1412,8 +1420,6 @@ private:
                         order->append(id);
                 }
             }
-            if (!up.cdUp())
-                break;
         }
         const QHash<QString, QString> &more = snapCacheNames;
         for (auto it = more.begin(); it != more.end(); ++it)
@@ -1462,13 +1468,17 @@ private:
             catalog.append(entry);
         for (const auto &entry : std::as_const(unnamed))
             catalog.append(entry);
-        // The first time, the favorites come from the Snap Camera controller, in its order.
-        if (!settings.contains("favorites") && !snapFavorites.isEmpty()) {
+        // Once: the controller's favorites first, in its order, then any starred here already.
+        if (!settings.value("favoritesImported").toBool() && !snapFavorites.isEmpty()) {
             QStringList favorites;
             for (const QString &id : std::as_const(snapFavorites))
                 if (!catalogLens(id).isEmpty())
                     favorites.append(id);
+            for (const QString &id : favoriteIds())
+                if (!favorites.contains(id))
+                    favorites.append(id);
             if (!favorites.isEmpty()) {
+                settings.setValue("favoritesImported", true);
                 settings.setValue("favorites", favorites);
                 emit marksChanged();
             }
@@ -2104,10 +2114,9 @@ public:
             options.bodyArguments = {bodyTool};
             options.bodyWaitMs = 20000;
         }
-        // NVIDIA Maxine (Réglages) follows the face on the graphics card: the Python face helpers
-        // are then not started at all, which is most of the processor's work saved.
-        const bool maxine = options.maxineFaces;
-        if (!maxine && !options.faceModel.isEmpty() && QFile::exists(landmarkPython) && QFile::exists(landmarkTool) &&
+        // The mesh model (468 points, expressions, irises) is what most Lenses need, so it runs even
+        // with NVIDIA Maxine: Maxine follows the face while it starts, or if it fails.
+        if ((options.maxineFaces || !options.faceModel.isEmpty()) && QFile::exists(landmarkPython) && QFile::exists(landmarkTool) &&
             !qEnvironmentVariableIsSet("SNAPCAM_NO_FACE_MESH")) {
             options.landmarkProgram = landmarkPython;
             options.landmarkArguments = {landmarkTool, "--serve"};
