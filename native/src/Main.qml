@@ -1297,7 +1297,9 @@ ApplicationWindow {
                                     from: 0
                                     to: 1
                                     value: layerCard.modelData.amount
-                                    onPressedChanged: if (!pressed) backend.setEffectAmount(layerCard.modelData.id, value)
+                                    live: true
+                                    // Applied while it moves, not only when let go.
+                                    onMoved: backend.setEffectAmount(layerCard.modelData.id, value)
                                     Accessible.name: qsTr("Strength of %1").arg(layerCard.modelData.name)
                                 }
                             }

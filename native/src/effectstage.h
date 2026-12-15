@@ -86,4 +86,11 @@ private:
     Slot slots_[mostLayers];
     unsigned quad = 0, vertexArray = 0, framebuffer = 0;
     unsigned inputs[2] = {0, 0}; // the picture and the mask
+    // The person mask made fine: its edges follow the picture's, and it is steadied over
+    // time. Two textures take turns, the other one being the last frame's mask.
+    unsigned refineProgram = 0;
+    unsigned refined[2] = {0, 0};
+    QSize refinedSize;
+    int refinedTurn = 0;
+    bool refinedPrevious = false;
 };

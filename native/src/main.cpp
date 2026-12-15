@@ -511,7 +511,9 @@ public:
         return names.join(QStringLiteral(" + "));
     }
     // Hands the stack to the stage and keeps it for the next session.
-    void applyEffects()
+    // `notify` false leaves the window's list of layers as it is: a strength slider being
+    // dragged would otherwise be made again under the finger at every step.
+    void applyEffects(bool notify = true)
     {
         QList<EffectStage::Layer> layers;
         QStringList saved;
@@ -524,7 +526,8 @@ public:
         }
         settings.setValue("effectStack", saved);
         effectStage->setLayers(layers);
-        emit effectChanged();
+        if (notify)
+            emit effectChanged();
     }
     // Puts an effect on top of the ones in use, or takes it off if it is on.
     Q_INVOKABLE void toggleEffect(const QString &id)
@@ -548,7 +551,7 @@ public:
         for (StackedEffect &layer : stack)
             if (layer.id == id)
                 layer.amount = std::clamp(amount, 0.0, 1.0);
-        applyEffects();
+        applyEffects(false);
     }
     Q_INVOKABLE void clearEffects()
     {
@@ -2093,7 +2096,7 @@ public: // public: the Q_INVOKABLE functions below are called from the window (Q
                 if (!args.isEmpty()) {
                     if (!on)
                         toggleEffect(id);
-                    setEffectAmount(id, args.first().toDouble());
+                    { setEffectAmount(id, args.first().toDouble()); emit effectChanged(); }
                 }
             } else if (what == "where") {
                 const QStringList names{"everything", "person", "background"};

@@ -62,6 +62,34 @@ void main() {
 }
 )";
 
+// The model's mask is coarse (256x144 or so): each pixel takes the mask around it, counted
+// more where the picture has the same colour as the pixel, so the edge lands on the picture's
+// own edge (hair, shoulders) and not on the model's blocks. Then it keeps part of the last
+// frame's mask, which stops the edge from shimmering.
+const char *refineSource = R"(#version 300 es
+precision highp float;
+uniform sampler2D uImage, uMask, uPrevious;
+uniform vec2 uResolution, uMaskStep;
+uniform float uKeep;
+out vec4 fragColor;
+void main() {
+    vec2 uv = gl_FragCoord.xy / uResolution;
+    vec3 centre = texture(uImage, uv).rgb;
+    float sum = 0.0, total = 0.0;
+    for (int y = -3; y <= 3; ++y)
+        for (int x = -3; x <= 3; ++x) {
+            vec2 at = clamp(uv + vec2(float(x), float(y)) * uMaskStep, 0.0, 1.0);
+            vec3 colour = texture(uImage, at).rgb - centre;
+            float weight = exp(-dot(colour, colour) * 30.0 - float(x * x + y * y) / 10.0);
+            sum += texture(uMask, at).r * weight;
+            total += weight;
+        }
+    float person = sum / max(total, 1e-4);
+    person = mix(person, texture(uPrevious, uv).r, uKeep);
+    fragColor = vec4(person, person, person, 1.0);
+}
+)";
+
 unsigned compile(unsigned kind, const QByteArray &source, QString &error)
 {
     const unsigned shader = glCreateShader(kind);
@@ -222,6 +250,10 @@ QImage EffectStage::apply(const QImage &camera, const QImage &picture, double ti
     // The mask comes from the camera's picture.
     bool masked = std::any_of(layers.cbegin(), layers.cend(), [](const Layer &layer) { return layer.where != Everything; });
     QImage mask = given;
+    // The mask helper is started with the first effect, whatever its place: switching it to
+    // Person or Background then works at once, with no wait for the model to load.
+    if (given.isNull() && !segmenter.started() && !maskMissing && !helper.isEmpty() && QFile::exists(helper))
+        segmenter.start(helper, helperArguments);
     if (masked && mask.isNull()) {
         if (!segmenter.started() && !maskMissing) {
             if (!helper.isEmpty() && QFile::exists(helper))
@@ -279,6 +311,72 @@ QImage EffectStage::apply(const QImage &camera, const QImage &picture, double ti
     glDisable(GL_SCISSOR_TEST);
     glBindVertexArray(vertexArray);
 
+    unsigned maskTexture = inputs[1];
+    if (masked) {
+        if (!refineProgram) {
+            QString refineError;
+            const unsigned vertex = compile(GL_VERTEX_SHADER, vertexSource, refineError);
+            const unsigned fragment = vertex ? compile(GL_FRAGMENT_SHADER, refineSource, refineError) : 0;
+            if (vertex && fragment) {
+                refineProgram = glCreateProgram();
+                glAttachShader(refineProgram, vertex);
+                glAttachShader(refineProgram, fragment);
+                glBindAttribLocation(refineProgram, 0, "corner");
+                glLinkProgram(refineProgram);
+                int linked = 0;
+                glGetProgramiv(refineProgram, GL_LINK_STATUS, &linked);
+                if (!linked) {
+                    glDeleteProgram(refineProgram);
+                    refineProgram = 0;
+                }
+            }
+            if (vertex)
+                glDeleteShader(vertex);
+            if (fragment)
+                glDeleteShader(fragment);
+            if (!refineProgram)
+                refineProgram = ~0u; // not again: the plain mask is used
+        }
+        if (refineProgram != ~0u) {
+            if (!refined[0])
+                glGenTextures(2, refined);
+            if (refinedSize != size) {
+                refinedSize = size;
+                refinedPrevious = false;
+                for (unsigned texture : refined) {
+                    glBindTexture(GL_TEXTURE_2D, texture);
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size.width(), size.height(), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                }
+            }
+            const unsigned target = refined[refinedTurn], last = refined[1 - refinedTurn];
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
+            glUseProgram(refineProgram);
+            const unsigned bound[3] = {inputs[0], inputs[1], refinedPrevious ? last : inputs[1]};
+            const char *names[3] = {"uImage", "uMask", "uPrevious"};
+            for (int unit = 0; unit < 3; ++unit) {
+                glActiveTexture(GL_TEXTURE0 + unit);
+                glBindTexture(GL_TEXTURE_2D, bound[unit]);
+                glUniform1i(glGetUniformLocation(refineProgram, names[unit]), unit);
+            }
+            const QSize maskSize = mask.size().isEmpty() ? size : mask.size();
+            glUniform2f(glGetUniformLocation(refineProgram, "uResolution"), float(size.width()), float(size.height()));
+            // About one mask pixel between samples: the window spans the model's blocks.
+            glUniform2f(glGetUniformLocation(refineProgram, "uMaskStep"), 0.8f / float(maskSize.width()),
+                        0.8f / float(maskSize.height()));
+            glUniform1f(glGetUniformLocation(refineProgram, "uKeep"), refinedPrevious ? 0.45f : 0.0f);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            refinedTurn = 1 - refinedTurn;
+            refinedPrevious = true;
+            maskTexture = target;
+        }
+    } else {
+        refinedPrevious = false;
+    }
+
     unsigned current = inputs[0]; // the picture so far
     int drawn = 0;
     for (int i = 0; i < layers.size(); ++i) {
@@ -310,7 +408,7 @@ QImage EffectStage::apply(const QImage &camera, const QImage &picture, double ti
         const unsigned target = slot.textures[slot.turn], last = slot.havePrevious ? slot.textures[1 - slot.turn] : current;
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
         glUseProgram(slot.program);
-        const unsigned bound[3] = {current, last, inputs[1]};
+        const unsigned bound[3] = {current, last, maskTexture};
         const char *names[3] = {"uImage", "uPrevious", "uMask"};
         for (int unit = 0; unit < 3; ++unit) {
             glActiveTexture(GL_TEXTURE0 + unit);
