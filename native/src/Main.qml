@@ -11,7 +11,7 @@ import QtMultimedia
 // it and the virtual camera below, and the page on the right: Lenses, Effects or Settings.
 ApplicationWindow {
     id: window
-    visible: true
+    visible: false // shown by main.cpp, unless ANDY Cam starts minimized
     width: 1360
     height: 800
     minimumWidth: 1000
@@ -1350,11 +1350,6 @@ ApplicationWindow {
                             checked: backend.mirror
                             onToggled: on => backend.mirror = on
                         }
-                        Toggle {
-                            text: qsTr("Reopen this camera at startup")
-                            checked: backend.autoCamera
-                            onToggled: on => backend.autoCamera = on
-                        }
                     }
 
                     Section {
@@ -1475,12 +1470,6 @@ ApplicationWindow {
                             detail: qsTr("The virtual camera keeps going. To quit: right-click the icon → Quit.")
                             checked: backend.closeToTray
                             onToggled: on => backend.closeToTray = on
-                        }
-                        Toggle {
-                            text: qsTr("Start without a Lens")
-                            detail: qsTr("Otherwise, the last Lens worn comes back.")
-                            checked: backend.startWithoutLens
-                            onToggled: on => backend.startWithoutLens = on
                         }
                     }
 

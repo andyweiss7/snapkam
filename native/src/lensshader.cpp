@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <regex>
 #include "lensshader.h"
 
 #include <unordered_set>
@@ -127,6 +128,18 @@ LensShaderStage buildLensShaderStage(const std::string &shader, bool vertex, Len
 
     LensShaderStage stage;
     auto result = preprocessLensShader(shader, defines, resolve);
+    // Old exported shaders give only sc_VSMain and leave main to the engine's header, which
+    // called it between loading and placing the vertex. Ours has no such main: one is added.
+    static const std::regex mainFunction(R"(\bvoid\s+main\s*\()");
+    if (vertex && result.ok && !std::regex_search(result.source, mainFunction) &&
+        shader.find("sc_VSMain") != std::string::npos) {
+        const std::string withMain = shader + "\n#ifdef VERTEX_SHADER\nvoid main(void) {\n"
+                                              "    sc_Vertex_t v = sc_LoadVertexAttributes();\n"
+                                              "    sc_VSMain(v);\n    sc_ProcessVertex(v);\n}\n#endif\n";
+        auto again = preprocessLensShader(withMain, defines, resolve);
+        if (again.ok)
+            result = std::move(again);
+    }
     if (!result.ok) {
         stage.error = result.error;
         return stage;

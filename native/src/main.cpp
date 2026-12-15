@@ -1173,7 +1173,7 @@ public:
 
     bool noLensAtStart = false; // --no-lens
 
-    bool startWithoutLens() const { return settings.value("startWithoutLens", false).toBool(); }
+    bool startWithoutLens() const { return true; } // ANDY Cam always starts with no Lens on
     void setStartWithoutLens(bool value)
     {
         settings.setValue("startWithoutLens", value);
@@ -1246,7 +1246,7 @@ public:
         emit settingsChanged();
     }
     // Opens the camera used last time at start (else the first camera).
-    bool autoCamera() const { return settings.value("camera/auto", true).toBool(); }
+    bool autoCamera() const { return true; } // the chosen camera always comes back at startup
     void setAutoCamera(bool value)
     {
         settings.setValue("camera/auto", value);
@@ -3095,13 +3095,12 @@ int main(int argc, char **argv)
         tray->show();
         app.setQuitOnLastWindowClosed(false);
     }
-    if (parser.isSet("minimized") || controller.startMinimized()) {
-        if (mainWindow) {
-            if (tray)
-                mainWindow->hide();
-            else
-                mainWindow->showMinimized();
-        }
+    // The window is made hidden (Main.qml): started minimized, it never shows, not even for a moment.
+    if (mainWindow) {
+        if (!(parser.isSet("minimized") || controller.startMinimized()) || !screenshot.isEmpty())
+            mainWindow->show();
+        else if (!tray)
+            mainWindow->showMinimized();
     }
     if (parser.isSet("output-device"))
         controller.toggleOutput(parser.value("output-device"));
