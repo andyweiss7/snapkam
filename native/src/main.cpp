@@ -20,6 +20,7 @@
 #include "resourcefetch.h"
 #include "oscserver.h"
 #include "cameraframe.h"
+#include "maxineface.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QRandomGenerator>
@@ -158,6 +159,9 @@ class CameraController : public QObject
     Q_PROPERTY(bool oscRemote READ oscRemote NOTIFY oscChanged)
     Q_PROPERTY(QString cameraFormat MEMBER cameraFormatText NOTIFY statusChanged)
     Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
+    Q_PROPERTY(bool maxineEnabled READ maxineEnabled WRITE setMaxineEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool maxineReady READ maxineReady NOTIFY settingsChanged)
+    Q_PROPERTY(QString maxineStatus READ maxineStatus NOTIFY settingsChanged)
     // The face model, and Snap's resource files where the program has no own (tools/
     // fetch_snap_resources.py): whether they are here, whether the download runs, what it
     // is doing, and how far it is (0 to 1, negative when not known).
@@ -1223,6 +1227,31 @@ public:
         osc.stop();
         startOsc({}, {});
     }
+    // Face tracking with NVIDIA Maxine on the graphics card (Windows, NVIDIA AR SDK installed).
+    // It follows the face at once; the processor's face helpers stop with the next Lens.
+    bool maxineEnabled() const { return settings.value("face/maxine", false).toBool(); }
+    void setMaxineEnabled(bool value)
+    {
+        settings.setValue("face/maxine", value);
+        MaxineFace::setWanted(value);
+        emit settingsChanged();
+        if (value && !MaxineFace::ready()) {
+            auto *watcher = new QFutureWatcher<bool>(this);
+            connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher] {
+                watcher->deleteLater();
+                emit settingsChanged();
+                setStatus(MaxineFace::status());
+            });
+            watcher->setFuture(QtConcurrent::run([] { return MaxineFace::start(); }));
+        }
+    }
+    bool maxineReady() const { return MaxineFace::ready(); }
+    QString maxineStatus() const
+    {
+        if (!maxineEnabled())
+            return MaxineFace::ready() ? MaxineFace::status() : QStringLiteral("Désactivé : le suivi standard (processeur) est utilisé.");
+        return MaxineFace::status();
+    }
     static QString appVersion() { return QStringLiteral("2.0"); }
     Q_INVOKABLE void restartApp()
     {
@@ -1886,7 +1915,10 @@ public:
             options.bodyArguments = {bodyTool};
             options.bodyWaitMs = 20000;
         }
-        if (!options.faceModel.isEmpty() && QFile::exists(landmarkPython) && QFile::exists(landmarkTool) &&
+        // NVIDIA Maxine (Réglages) follows the face on the graphics card: the Python face helpers
+        // are then not started at all, which is most of the processor's work saved.
+        const bool maxine = !options.faceModel.isEmpty() && MaxineFace::wanted() && MaxineFace::start();
+        if (!maxine && !options.faceModel.isEmpty() && QFile::exists(landmarkPython) && QFile::exists(landmarkTool) &&
             !qEnvironmentVariableIsSet("SNAPCAM_NO_FACE_MESH")) {
             options.landmarkProgram = landmarkPython;
             options.landmarkArguments = {landmarkTool, "--serve"};
@@ -2206,6 +2238,7 @@ int main(int argc, char **argv)
         };
     }
     // The live app works at the size chosen in its settings (720p unless changed), 16:9.
+    MaxineFace::setWanted(QSettings("snapkam", "snapkam").value("face/maxine", false).toBool());
     const int workHeight = parser.isSet("render-frame") ? 720 : CameraController::savedProcessingHeight();
     auto initialRenderer = std::make_shared<LensRenderer>(QSize(workHeight * 16 / 9, workHeight));
     auto &renderer = *initialRenderer;

@@ -3,6 +3,7 @@
 #include "clientlandmarks.h"
 #include "facetrack.h"
 #include "pipehelper.h"
+#include "maxineface.h"
 #include <QtEndian>
 #include <cstring>
 #include <QFile>
@@ -42,6 +43,7 @@ struct FaceTracker::State {
     PipeHelper helper;
     PipeHelper finder; // tools/face_detector.py, when used
     bool meshInUse = false;
+    bool maxineInUse = false;
     int meshExtra = 0;              // numbers the helper sends after each answer's points and score
     int meshModel = 1;              // whose points the helper sends (facetrack.h, meshMap)
     OwnLandmarkMap ownMap;          // ownlandmarks.h; used when valid
@@ -474,6 +476,25 @@ QList<FacePoints> FaceTracker::locate(const QImage &frame, int searchWidth)
     if (frame.size() != state->size) {
         reset();
         state->size = frame.size();
+    }
+    // NVIDIA Maxine on the graphics card, when chosen in Réglages and loaded: it finds the face
+    // and its 68 landmarks itself. If it fails on a frame, the usual tracking below takes over.
+    if (MaxineFace::wanted() && MaxineFace::ready()) {
+        QList<Landmarks> found;
+        if (MaxineFace::locate(frame, found)) {
+            if (!state->maxineInUse) {
+                state->maxineInUse = true;
+                state->note(QStringLiteral("following faces with NVIDIA Maxine"));
+            }
+            for (const Landmarks &points : found)
+                faces.append(withForehead(points));
+            return faces;
+        }
+    }
+    if (state->maxineInUse) {
+        state->maxineInUse = false;
+        state->tracks.clear();
+        state->note(QStringLiteral("NVIDIA Maxine failed; back to the usual tracking"));
     }
     QImage gray = frame.convertToFormat(QImage::Format_Grayscale8);
     auto &image = state->gray;

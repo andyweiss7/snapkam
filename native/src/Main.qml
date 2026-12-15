@@ -931,6 +931,23 @@ ApplicationWindow {
                         }
                     }
 
+                    SectionHead { text: qsTr("Suivi du visage") }
+                    Card {
+                        Toggle {
+                            text: qsTr("NVIDIA Maxine (carte graphique RTX)")
+                            detail: qsTr("L’IA de NVIDIA trouve le visage sur la carte graphique au lieu du processeur. Il faut le « NVIDIA AR SDK » installé. Le gain processeur complet arrive à la Lens suivante.")
+                            checked: backend.maxineEnabled
+                            onToggled: on => backend.maxineEnabled = on
+                        }
+                        Label {
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 11
+                            color: backend.maxineReady ? window.good : (backend.maxineEnabled ? window.warn : window.quiet)
+                            text: backend.maxineStatus
+                        }
+                    }
+
                     SectionHead { text: qsTr("Performance (processeur)") }
                     Card {
                         Choice {
