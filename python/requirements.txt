@@ -1,0 +1,5 @@
+numpy>=1.26
+opencv-python>=4.9
+onnxruntime-directml>=1.18
+pyvirtualcam>=0.11
+python-osc>=1.8
