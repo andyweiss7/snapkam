@@ -124,8 +124,11 @@ exe=$build/app/andycam.exe
 cp "$exe" "$dist/ANDY Cam.exe"
 qtbin=$(cygpath -u "$("$qmake" -query QT_INSTALL_BINS)")
 windeployqt=$(command -v windeployqt6 || command -v windeployqt || echo "$qtbin/windeployqt.exe")
-"$windeployqt" --release --qmldir "$here/qml" --no-translations --compiler-runtime "$dist/ANDY Cam.exe" >/dev/null \
+"$windeployqt" --release --qmldir "$here/qml" --no-translations --no-opengl-sw --compiler-runtime "$dist/ANDY Cam.exe" >/dev/null \
     || fail "windeployqt failed"
+# MSYS2's Qt looks for its QML modules and plugins under share/qt6 beside the program;
+# windeployqt puts them in qml/ and folders beside it. qt.conf tells Qt where they are.
+printf '[Paths]\nPrefix = .\nPlugins = .\nQmlImports = qml\nQml2Imports = qml\n' > "$dist/qt.conf"
 # The MSYS2 DLLs windeployqt leaves out (FFmpeg for the camera, ICU, ...), found by walking
 # what every program, library and plugin needs.
 for round in 1 2; do
