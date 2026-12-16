@@ -51,6 +51,9 @@ class FaceTracker:
         self.smoothing = smoothing  # 0 = raw points, closer to 1 = steadier but slower
         self.frames = 0
         self.last: Face | None = None
+        # Where the detector's box sits around the points (in parts of their width and height):
+        # the points reach from brows to chin, the box takes in the forehead.
+        self.margins = np.array([-0.05, -0.35, 0.05, 0.05], np.float32)
 
     # ---- detection (SCRFD) -------------------------------------------------
     def detect(self, frame: np.ndarray, size: int = 640, threshold: float = 0.5) -> np.ndarray | None:
@@ -93,15 +96,23 @@ class FaceTracker:
     def track(self, frame: np.ndarray) -> Face | None:
         self.frames += 1
         box = None
+        detected = False
         if self.last is not None and self.frames % self.redetect:
             p = self.last.points
-            box = np.array([p[:, 0].min(), p[:, 1].min(), p[:, 0].max(), p[:, 1].max()])
+            b = np.array([p[:, 0].min(), p[:, 1].min(), p[:, 0].max(), p[:, 1].max()])
+            wh = np.array([b[2] - b[0], b[3] - b[1]] * 2)
+            box = b + self.margins * wh
         if box is None:
             box = self.detect(frame)
+            detected = True
             if box is None:
                 self.last = None
                 return None
         points = self.points(frame, box)
+        if detected:
+            b = np.array([points[:, 0].min(), points[:, 1].min(), points[:, 0].max(), points[:, 1].max()])
+            wh = np.maximum(np.array([b[2] - b[0], b[3] - b[1]] * 2), 1)
+            self.margins = ((np.asarray(box) - b) / wh).astype(np.float32)
         if self.last is not None:
             # Steadier points: a still face does not shimmer, a moving one follows at once.
             moved = np.linalg.norm(points - self.last.points, axis=1).mean()

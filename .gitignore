@@ -11,3 +11,7 @@
 *.exe
 *.pkg
 __pycache__/
+/andycam/deps/
+/andycam/build/
+/andycam/dist/
+/andycam/tools/

@@ -1,0 +1,60 @@
+# Checks andycam/build.bat on Windows, as a person would run it: build, install, register the
+# camera, then start ANDY Cam. The built app is attached to the run (Artifacts).
+name: ANDY Cam (build.bat)
+
+on:
+  push:
+    paths: ["andycam/**", ".github/workflows/andycam.yml"]
+  workflow_dispatch:
+
+jobs:
+  build-bat:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - name: build.bat
+        shell: cmd
+        run: andycam\build.bat --ci
+
+      - name: Installed files and the camera
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\ANDY Cam"
+          foreach ($f in 'ANDY Cam.exe', 'onnxruntime.dll', 'DirectML.dll', 'andycam-camera64.dll',
+                         'models\det_500m.onnx', 'models\2d106det.onnx', 'uninstall.bat', 'register-camera.bat') {
+            if (-not (Test-Path "$app\$f")) { throw "missing: $f" }
+          }
+          $key = 'Registry::HKEY_CLASSES_ROOT\CLSID\{6B2A47B0-5C1E-4F43-9C38-2D7E1A9B5E10}\InprocServer32'
+          (Get-ItemProperty $key).'(default)'
+          if (-not ((Get-ItemProperty $key).'(default)' -like "$app*")) { throw 'the camera is not registered to the new app' }
+
+      - name: Face tracking check
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\ANDY Cam"
+          $out = & "$app\ANDY Cam.exe" --check none | Out-String
+          $out
+          if ($LASTEXITCODE) { throw 'face tracking did not load' }
+
+      - name: The window starts and draws
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\ANDY Cam"
+          $env:ANDYCAM_SCREENSHOT = "$PWD\window.png"
+          $p = Start-Process "$app\ANDY Cam.exe" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'ANDY Cam did not quit' }
+          if (-not (Test-Path window.png)) { throw 'no picture of the window' }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ANDY-Cam-windows
+          path: |
+            window.png
+            andycam/dist/
+            andycam/build/check.txt
