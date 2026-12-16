@@ -65,7 +65,7 @@ echo  Shortcuts on the desktop and in the Start menu
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$s = New-Object -ComObject WScript.Shell; $menu = [Environment]::GetFolderPath('Programs') + '\ANDY Cam';" ^
   "New-Item -ItemType Directory -Force -Path $menu | Out-Null;" ^
-  "foreach ($p in @([Environment]::GetFolderPath('Desktop') + '\ANDY Cam.lnk', $menu + '\ANDY Cam.lnk')) {" ^
+  "foreach ($p in @(([Environment]::GetFolderPath('Desktop') + '\ANDY Cam.lnk'), ($menu + '\ANDY Cam.lnk'))) {" ^
   "  $l = $s.CreateShortcut($p); $l.TargetPath = '%INSTALL%\ANDY Cam.exe'; $l.WorkingDirectory = '%INSTALL%'; $l.Save() }" ^
   "$l = $s.CreateShortcut($menu + '\Register camera.lnk'); $l.TargetPath = '%INSTALL%\register-camera.bat'; $l.Save();" ^
   "$l = $s.CreateShortcut($menu + '\Uninstall ANDY Cam.lnk'); $l.TargetPath = '%INSTALL%\uninstall.bat'; $l.Save()"
