@@ -428,7 +428,7 @@ public:
     {
 #ifdef SNAPCAM_DLIB
         // With NVIDIA Maxine chosen, faces need no download.
-        const bool tracksFaces = !MaxineFace::wanted();
+        const bool tracksFaces = false; // NVIDIA Maxine needs no download
 #else
         const bool tracksFaces = false;
 #endif
@@ -1296,7 +1296,7 @@ public:
     }
     // Face tracking with NVIDIA Maxine on the graphics card (Windows, NVIDIA AR SDK installed).
     // It follows the face at once; the processor's face helpers stop with the next Lens.
-    bool maxineEnabled() const { return settings.value("face/maxine", true).toBool(); }
+    bool maxineEnabled() const { return true; } // NVIDIA Maxine is the only face tracker
     void setMaxineEnabled(bool value)
     {
         settings.setValue("face/maxine", value);
@@ -1324,8 +1324,6 @@ public:
     bool maxineReady() const { return MaxineFace::ready(); }
     QString maxineStatus() const
     {
-        if (!maxineEnabled())
-            return MaxineFace::ready() ? MaxineFace::status() : QStringLiteral("Off: the face is tracked by the CPU (this needs the face model, see Lenses).");
         return MaxineFace::status();
     }
     static QString appVersion() { return QStringLiteral("2.0"); }
@@ -2196,14 +2194,12 @@ public:
         options.faceMeshPath = lensFaceMeshPath(archivePath);
         options.facePatchesPath = lensFacePatchesPath(archivePath);
         fprintf(stderr, "Resources: %s\n", qPrintable(QDir::cleanPath(options.coreResources)));
-        options.faceModel = Paths::faceModel(faceModel);
-        // NVIDIA Maxine follows faces on the graphics card; dlib's model is then only a fallback.
-        options.maxineFaces = MaxineFace::wanted() && MaxineFace::start();
-        if (!QFile::exists(options.faceModel)) {
-            options.faceModel.clear();
-            if (!options.maxineFaces)
-                note = MaxineFace::wanted() ? MaxineFace::status() : QObject::tr("Face effects require a 68-landmark model.");
-        }
+        // Faces are followed by NVIDIA Maxine on the graphics card, and by nothing else.
+        Q_UNUSED(faceModel);
+        options.faceModel.clear();
+        options.maxineFaces = MaxineFace::start();
+        if (!options.maxineFaces)
+            note = MaxineFace::status();
         options.trackingWidth = 640;
         options.runScripts = true;
         // A script that hangs costs one stalled frame; then the Lens goes on without scripts.
@@ -2214,9 +2210,8 @@ public:
         options.liveHairMask = [this] { return hairMasker.started() ? hairMasker.collect(awaitedHair, 0) : QImage(); };
         // A Lens's own bald-head model takes some 30 ms: its newest answer is used, like the hair mask.
         options.modelsMayLag = true;
-        // The face mesh model follows turned heads; without its setup the dlib predictor is used.
+        // The hair helper runs in the Python that ships with ANDY Cam.
         const QString landmarkPython = Paths::helperPython("face-landmarks");
-        const QString landmarkTool = Paths::toolPath("face_landmarks.py");
         const QString bodyPython = Paths::helperPython("pose-landmarks");
         const QString bodyTool = Paths::toolPath("pose_landmarks.py");
         if (QFile::exists(bodyPython) && QFile::exists(bodyTool)) {
@@ -2224,19 +2219,7 @@ public:
             options.bodyArguments = {bodyTool};
             options.bodyWaitMs = 20000;
         }
-        // The mesh model (468 points, expressions, irises) is what most Lenses need, so it runs even
-        // with NVIDIA Maxine: Maxine follows the face while it starts, or if it fails.
-        if ((options.maxineFaces || !options.faceModel.isEmpty()) && QFile::exists(landmarkPython) && QFile::exists(landmarkTool) &&
-            !qEnvironmentVariableIsSet("SNAPCAM_NO_FACE_MESH")) {
-            options.landmarkProgram = landmarkPython;
-            options.landmarkArguments = {landmarkTool, "--serve"};
-            const QString detectorTool = Paths::toolPath("face_detector.py");
-            if (QFile::exists(detectorTool) && QFile::exists(Paths::bundledRuntime() + "/face-landmarks/face_detection_full_range.tflite") &&
-                !qEnvironmentVariableIsSet("SNAPCAM_DLIB_DETECTOR")) {
-                options.detectorProgram = landmarkPython;
-                options.detectorArguments = {detectorTool, "--serve"};
-            }
-        }
+        // The processor's face trackers (the mesh helper, dlib) are gone: NVIDIA Maxine only.
         segmentPython = Paths::helperPython("segmentation");
         segmentTool = Paths::toolPath("segment.py");
         hairPython = landmarkPython;
@@ -2562,7 +2545,7 @@ int main(int argc, char **argv)
         };
     }
     // The live app works at the size chosen in its settings (720p unless changed), 16:9.
-    MaxineFace::setWanted(QSettings("ANDY Cam", "ANDY Cam").value("face/maxine", true).toBool());
+    MaxineFace::setWanted(true); // NVIDIA Maxine is the only face tracker
     const int workHeight = parser.isSet("render-frame") ? 720 : CameraController::savedProcessingHeight();
     auto initialRenderer = std::make_shared<LensRenderer>(QSize(workHeight * 16 / 9, workHeight));
     auto &renderer = *initialRenderer;

@@ -1357,11 +1357,12 @@ ApplicationWindow {
                     Section {
                         title: qsTr("Face tracking")
                         icon: "lenses"
-                        Toggle {
-                            text: qsTr("NVIDIA Maxine")
-                            detail: qsTr("Your RTX card follows the face, not the CPU. Uses the NVIDIA AR SDK installed on the PC.")
-                            checked: backend.maxineEnabled
-                            onToggled: on => backend.maxineEnabled = on
+                        Label {
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 12
+                            color: window.quiet
+                            text: qsTr("NVIDIA Maxine: your RTX card follows the face. Uses the NVIDIA AR SDK installed on the PC.")
                         }
                         Row {
                             width: parent.width
@@ -1371,7 +1372,7 @@ ApplicationWindow {
                                 width: 8
                                 height: 8
                                 radius: 4
-                                color: backend.maxineReady ? window.good : backend.maxineEnabled ? window.warn : window.faint
+                                color: backend.maxineReady ? window.good : window.warn
                             }
                             Label {
                                 width: parent.width - 16
@@ -1379,38 +1380,6 @@ ApplicationWindow {
                                 font.pixelSize: 11
                                 color: window.quiet
                                 text: backend.maxineStatus
-                            }
-                        }
-                        // Only without Maxine: the CPU's face model, downloaded once.
-                        Column {
-                            visible: !backend.lensResourcesReady
-                            width: parent.width
-                            spacing: 8
-                            Label {
-                                width: parent.width
-                                wrapMode: Text.Wrap
-                                color: window.warn
-                                font.pixelSize: 12
-                                text: qsTr("Without Maxine, face Lenses need the face model (one-time download).")
-                            }
-                            ProgressBar {
-                                width: parent.width
-                                visible: backend.fetchingResources
-                                indeterminate: backend.resourceProgress < 0
-                                value: Math.max(0, backend.resourceProgress)
-                            }
-                            Label {
-                                width: parent.width
-                                visible: backend.resourceStatus.length > 0
-                                wrapMode: Text.Wrap
-                                color: window.quiet
-                                font.pixelSize: 11
-                                text: backend.resourceStatus
-                            }
-                            Btn {
-                                primary: !backend.fetchingResources
-                                text: backend.fetchingResources ? qsTr("Stop") : qsTr("Download")
-                                onClicked: backend.fetchingResources ? backend.cancelLensResources() : backend.fetchLensResources()
                             }
                         }
                     }

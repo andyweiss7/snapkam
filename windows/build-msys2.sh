@@ -104,6 +104,8 @@ done
 
 mkdir -p "$dist/tools"
 cp tools/*.py "$dist/tools/"
+# Faces are followed by NVIDIA Maxine only: the processor's face trackers are left out.
+rm -f "$dist/tools/face_landmarks.py" "$dist/tools/face_detector.py" "$dist/tools/face_mesh_model.py"
 # The engine's own resources (native/bin/make-own-bundle): the shaders, the
 # Candide model, the face mesh and our own tracking files. Without them an
 # installed app has no resources of its own to draw a Lens with.
