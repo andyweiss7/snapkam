@@ -79,6 +79,8 @@ int main(int argc, char **argv)
             return 1;
         }
         std::printf("Face tracking: %s\n", tracker.device().c_str());
+        if (!tracker.gpu())
+            std::printf("Graphics card not used: %s\n", tracker.gpuProblem().c_str());
         QImage picture = QImage(parser.value("check")).convertToFormat(QImage::Format_RGB32);
         if (picture.isNull())
             return 0;

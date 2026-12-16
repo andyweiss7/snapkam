@@ -96,6 +96,7 @@ void Pipeline::run()
         numbers.device = loaded ? tracker.device() : "none";
         numbers.gpu = loaded && tracker.gpu();
         numbers.error = loaded ? std::string() : error;
+        numbers.gpuProblem = tracker.gpuProblem();
     }
     auto last = Clock::now();
     for (;;) {
@@ -212,7 +213,7 @@ void drawTest(QImage &frame, const FacePoints *points, const PipelineStats &stat
     } else {
         rows.push_back({"Face tracking", QString::fromStdString(stats.device), stats.gpu ? good : bad});
         if (!stats.gpu)
-            rows.push_back({"", "Processor, not the graphics card: check DirectML", bad});
+            rows.push_back({"", QString::fromStdString(stats.gpuProblem.empty() ? "Not on the graphics card" : stats.gpuProblem).left(70), bad});
         rows.push_back({"Face", stats.face ? "found · 106 points" : "none", stats.face ? good : bad});
         rows.push_back({"Find face (every 15 frames)", QString::number(stats.detectMs, 'f', 1) + " ms", ink});
         rows.push_back({"106 points (every frame)", QString::number(stats.pointsMs, 'f', 1) + " ms", ink});

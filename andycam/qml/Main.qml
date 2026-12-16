@@ -909,7 +909,7 @@ ApplicationWindow {
                                 text: backend.trackerError.length > 0 ? qsTr("Face tracking is not running: %1").arg(backend.trackerError)
                                       : backend.device === "loading" ? qsTr("Starting face tracking…")
                                       : backend.onGpu ? qsTr("Face tracking runs on %1").arg(backend.device)
-                                      : qsTr("Face tracking runs on the processor, not the graphics card")
+                                      : qsTr("Face tracking runs on %1, not the graphics card: %2").arg(backend.device).arg(backend.gpuProblem)
                             }
                         }
                         Column {

@@ -51,6 +51,7 @@ class Controller : public QObject {
     Q_PROPERTY(QString device READ device NOTIFY statsChanged)
     Q_PROPERTY(bool onGpu READ onGpu NOTIFY statsChanged)
     Q_PROPERTY(QString trackerError READ trackerError NOTIFY statsChanged)
+    Q_PROPERTY(QString gpuProblem READ gpuProblem NOTIFY statsChanged)
     Q_PROPERTY(bool faceFound READ faceFound NOTIFY statsChanged)
     Q_PROPERTY(qreal fps READ fps NOTIFY statsChanged)
     Q_PROPERTY(qreal trackMs READ trackMs NOTIFY statsChanged)
@@ -103,6 +104,7 @@ public:
     QString device() const { return deviceText; }
     bool onGpu() const { return gpu; }
     QString trackerError() const { return trackerProblem; }
+    QString gpuProblem() const { return gpuWhy; }
     bool faceFound() const { return face; }
     qreal fps() const { return framesPerSecond; }
     qreal trackMs() const { return trackTime; }
@@ -155,7 +157,7 @@ private:
     OscServer osc;
     QString oscText;
 
-    QString deviceText, trackerProblem;
+    QString deviceText, trackerProblem, gpuWhy;
     bool gpu = false, face = false;
     qreal framesPerSecond = 0, trackTime = 0, filterTime = 0;
 

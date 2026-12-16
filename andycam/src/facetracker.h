@@ -28,17 +28,21 @@ public:
     // Where the models run: the card's name and "(DirectML)", or "CPU".
     std::string device() const { return deviceName; }
     bool gpu() const { return onGpu; }
+    // Why the graphics card is not used, when it is not.
+    std::string gpuProblem() const { return gpuNote; }
     std::optional<FacePoints> track(const View &frame, TrackTimes *times = nullptr);
     void forget() { last.reset(); }
 
 private:
+    struct Models;
+    static std::unique_ptr<Models> open(const std::string &folder, int adapter);
     std::optional<std::array<float, 4>> detect(const View &frame);
     FacePoints points(const View &frame, const std::array<float, 4> &box);
 
-    struct Models;
     std::unique_ptr<Models> models;
     std::string deviceName = "none";
     bool onGpu = false;
+    std::string gpuNote;
     std::optional<FacePoints> last;
     int frames = 0;
     // Where the detector's box sits around the points, in parts of their width and height.

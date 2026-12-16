@@ -51,6 +51,7 @@ Controller::Controller(QString modelFolder, QObject *parent)
         deviceText = QString::fromStdString(s.device);
         gpu = s.gpu;
         trackerProblem = QString::fromStdString(s.error);
+        gpuWhy = QString::fromStdString(s.gpuProblem);
         face = s.face;
         framesPerSecond = s.fps;
         trackTime = s.trackMs;

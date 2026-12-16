@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <stdexcept>
 #include <vector>
 
 #ifdef _WIN32
@@ -16,31 +17,35 @@ extern "C" OrtStatus *ORT_API_CALL OrtSessionOptionsAppendExecutionProvider_DML(
 #include <dxgi1_2.h>
 
 namespace {
-// The graphics card for DirectML: the NVIDIA one when there is one (a PC with a processor
-// graphics chip may list that one first), else the first. DirectML numbers the cards as
-// DXGI lists them.
-std::pair<int, std::string> pickAdapter()
+struct Adapter {
+    int index;
+    std::string name;
+    bool software;
+};
+
+// The graphics cards DirectML can use, best first: NVIDIA (a PC with a processor graphics chip
+// may list that one first), then the other cards, then Windows' software one (WARP), which
+// works anywhere but is no faster than the processor. DirectML numbers them as DXGI lists them.
+std::vector<Adapter> adapters()
 {
+    std::vector<Adapter> nvidia, others, software;
     IDXGIFactory1 *factory = nullptr;
     if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void **>(&factory))))
-        return {0, "graphics card"};
-    std::pair<int, std::string> chosen{-1, {}}, first{0, "graphics card"};
+        return {};
     IDXGIAdapter1 *adapter = nullptr;
     for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
         DXGI_ADAPTER_DESC1 desc;
         adapter->GetDesc1(&desc);
         adapter->Release();
-        if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
-            continue;
         char name[256] = {};
         WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof name - 1, nullptr, nullptr);
-        if (i == 0)
-            first = {0, name};
-        if (desc.VendorId == 0x10DE && chosen.first < 0) // NVIDIA
-            chosen = {int(i), name};
+        const bool soft = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) || (desc.VendorId == 0x1414 && desc.DeviceId == 0x8c);
+        (soft ? software : desc.VendorId == 0x10DE ? nvidia : others).push_back({int(i), name, soft});
     }
     factory->Release();
-    return chosen.first >= 0 ? chosen : first;
+    nvidia.insert(nvidia.end(), others.begin(), others.end());
+    nvidia.insert(nvidia.end(), software.begin(), software.end());
+    return nvidia;
 }
 } // namespace
 #endif
@@ -73,57 +78,77 @@ bool FaceTracker::ready() const
     return models && models->detector && models->landmarks;
 }
 
-bool FaceTracker::load(const std::string &folder, std::string &error)
+// Opens both models, on graphics card `adapter` with DirectML, or on the processor (-1).
+// Throws when that cannot be done.
+std::unique_ptr<FaceTracker::Models> FaceTracker::open(const std::string &folder, int adapter)
 {
-    try {
-        auto m = std::make_unique<Models>();
-        bool gpu = false;
+    auto m = std::make_unique<Models>();
+    auto session = [&](const char *name) {
+        Ort::SessionOptions options;
+        options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+        options.SetIntraOpNumThreads(2);
 #ifdef _WIN32
-        const auto picked = pickAdapter();
-        const int adapter = picked.first;
-        const std::string adapterName = picked.second;
-#endif
-        auto open = [&](const char *name) {
-            Ort::SessionOptions options;
-            options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-#ifdef _WIN32
-            // DirectML wants these two; the models are small, the card does the work.
+        if (adapter >= 0) {
+            // DirectML wants these two.
             options.DisableMemPattern();
             options.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
             if (OrtStatus *status = OrtSessionOptionsAppendExecutionProvider_DML(options, adapter)) {
+                const std::string why = Ort::GetApi().GetErrorMessage(status);
                 Ort::GetApi().ReleaseStatus(status);
-            } else {
-                gpu = true;
+                throw std::runtime_error(why);
             }
-#endif
-            options.SetIntraOpNumThreads(2);
-            return std::make_unique<Ort::Session>(m->env, modelPath(folder, name).c_str(), options);
-        };
-        m->detector = open("det_500m.onnx");
-        m->landmarks = open("2d106det.onnx");
-        Ort::AllocatorWithDefaultOptions allocator;
-        m->detectorInput = m->detector->GetInputNameAllocated(0, allocator).get();
-        m->landmarksInput = m->landmarks->GetInputNameAllocated(0, allocator).get();
-        for (size_t i = 0; i < m->detector->GetOutputCount(); ++i)
-            m->detectorOutputs.push_back(m->detector->GetOutputNameAllocated(i, allocator).get());
-        for (size_t i = 0; i < m->landmarks->GetOutputCount(); ++i)
-            m->landmarksOutputs.push_back(m->landmarks->GetOutputNameAllocated(i, allocator).get());
-        if (m->detectorOutputs.size() != 9 || m->landmarksOutputs.empty()) {
-            error = "Unexpected face models.";
-            return false;
         }
-        models = std::move(m);
-#ifdef _WIN32
-        deviceName = gpu ? adapterName + " (DirectML)" : "CPU";
 #else
-        deviceName = "CPU";
+        (void)adapter;
 #endif
-        onGpu = gpu;
+        return std::make_unique<Ort::Session>(m->env, modelPath(folder, name).c_str(), options);
+    };
+    m->detector = session("det_500m.onnx");
+    m->landmarks = session("2d106det.onnx");
+    Ort::AllocatorWithDefaultOptions allocator;
+    m->detectorInput = m->detector->GetInputNameAllocated(0, allocator).get();
+    m->landmarksInput = m->landmarks->GetInputNameAllocated(0, allocator).get();
+    for (size_t i = 0; i < m->detector->GetOutputCount(); ++i)
+        m->detectorOutputs.push_back(m->detector->GetOutputNameAllocated(i, allocator).get());
+    for (size_t i = 0; i < m->landmarks->GetOutputCount(); ++i)
+        m->landmarksOutputs.push_back(m->landmarks->GetOutputNameAllocated(i, allocator).get());
+    if (m->detectorOutputs.size() != 9 || m->landmarksOutputs.empty())
+        throw std::runtime_error("unexpected face models");
+    return m;
+}
+
+bool FaceTracker::load(const std::string &folder, std::string &error)
+{
+    gpuNote.clear();
+#ifdef _WIN32
+    for (const Adapter &card : adapters()) {
+        try {
+            models = open(folder, card.index);
+            // A first run: some cards accept the models and fail only when used.
+            const std::vector<uint8_t> grey(size_t(64) * 64 * 4, 128);
+            const View still{const_cast<uint8_t *>(grey.data()), 64, 64, 64 * 4};
+            detect(still);
+            points(still, {8, 8, 56, 56});
+            deviceName = card.name + (card.software ? " (DirectML, software: no graphics card)" : " (DirectML)");
+            onGpu = !card.software;
+            return true;
+        } catch (const std::exception &e) {
+            models.reset();
+            if (!gpuNote.empty())
+                gpuNote += "; ";
+            gpuNote += card.name + ": " + e.what();
+        }
+    }
+    if (gpuNote.empty())
+        gpuNote = "DirectML found no graphics card";
+#else
+    gpuNote = "DirectML is on Windows only";
+#endif
+    try {
+        models = open(folder, -1);
+        deviceName = "CPU";
+        onGpu = false;
         return true;
-    } catch (const Ort::Exception &e) {
-        error = e.what();
-        models.reset();
-        return false;
     } catch (const std::exception &e) {
         error = e.what();
         models.reset();

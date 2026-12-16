@@ -46,8 +46,11 @@ jobs:
         run: |
           $app = "$env:LOCALAPPDATA\Programs\ANDY Cam"
           $env:ANDYCAM_SCREENSHOT = "$PWD\window.png"
-          $p = Start-Process "$app\ANDY Cam.exe" -PassThru
+          $env:QT_FORCE_STDERR_LOGGING = '1'
+          $p = Start-Process "$app\ANDY Cam.exe" -PassThru -RedirectStandardError log.txt -RedirectStandardOutput out.txt
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'ANDY Cam did not quit' }
+          "exit code: $($p.ExitCode)"
+          Get-Content log.txt, out.txt -ErrorAction SilentlyContinue
           if (-not (Test-Path window.png)) { throw 'no picture of the window' }
 
       - uses: actions/upload-artifact@v4
@@ -56,5 +59,6 @@ jobs:
           name: ANDY-Cam-windows
           path: |
             window.png
+            log.txt
             andycam/dist/
             andycam/build/check.txt

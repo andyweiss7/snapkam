@@ -24,7 +24,7 @@ struct PipelineSettings {
 };
 
 struct PipelineStats {
-    std::string device = "loading", error;
+    std::string device = "loading", error, gpuProblem;
     bool gpu = false, face = false;
     double fps = 0, detectMs = 0, pointsMs = 0, trackMs = 0, filterMs = 0;
 };
